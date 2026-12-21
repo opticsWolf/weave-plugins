@@ -310,7 +310,7 @@ fn missing_ort_fails_clearly_naming_embroider() {
         .env_remove("ORT_DYLIB_PATH")
         .env("HOME", home.path())
         .env("USERPROFILE", home.path())
-        .env("WEAVE_STATE_DIR", state.path())
+        .env("WEAVE_PLUGINS_STATE_DIR", state.path())
         .output()
         .expect("cannot run the binary");
     assert_eq!(output.status.code(), Some(3), "{output:?}");
@@ -326,7 +326,7 @@ fn ort_dylib_path_pointing_at_a_missing_file_is_refused() {
     let output = raw_binary()
         .args(["--listen", "127.0.0.1:0"])
         .env("ORT_DYLIB_PATH", &missing)
-        .env("WEAVE_STATE_DIR", dir.path().join("state"))
+        .env("WEAVE_PLUGINS_STATE_DIR", dir.path().join("state"))
         .output()
         .expect("cannot run the binary");
     assert_eq!(output.status.code(), Some(3), "{output:?}");
@@ -370,7 +370,7 @@ fn discovery_is_published_after_bind_and_removed_on_shutdown() {
     assert_eq!(record["url"], host.url);
     assert_eq!(record["pid"], host.pid);
     assert_eq!(record["version"], "0.1.0");
-    assert_eq!(path, host.state_dir.join("weave-plugins").join("bobine.json"));
+    assert_eq!(path, host.state_dir.join("bobine.json"));
 
     let answer = host.post("/admin/shutdown", "{}");
     assert_eq!(answer.status, 200, "{}", answer.body);

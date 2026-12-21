@@ -21,7 +21,6 @@
 //! to a bundled runtime.
 
 mod convert;
-mod discovery;
 mod node;
 mod ort;
 mod routes;
@@ -36,9 +35,13 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use bobine::config::Device;
+use plugin_common::discovery::{RecordGuard, ServiceRecord};
 use serde_json::json;
 
 use crate::convert::ConverterPool;
+
+/// Discovery record name: `<state_dir>/bobine.json`.
+const SERVICE_NAME: &str = "bobine";
 
 /// Usage text, printed by `--help`.
 const USAGE: &str = "\
@@ -293,17 +296,16 @@ fn make_pool(options: &Options) -> Arc<ConverterPool> {
     Arc::new(ConverterPool::new(options.cache_dir.clone(), options.idle))
 }
 
-/// Publish `<state_dir>/weave-plugins/bobine.json` after the listener is
-/// bound. `None` when there is no state root at all (no home directory).
-fn publish_discovery(address: &SocketAddr) -> Result<Option<discovery::Discovery>, String> {
-    let Some(state_dir) = discovery::state_dir() else {
-        eprintln!(
-            "bobine-plugin: WARNING: no WEAVE_STATE_DIR or home directory; discovery record not published"
-        );
-        return Ok(None);
-    };
-    let url = format!("http://{address}");
-    discovery::Discovery::write(&state_dir, &url, std::process::id(), version::CRATE_VERSION).map(Some)
+/// Publish `<state_dir>/bobine.json` after the listener is bound, using the
+/// shared `plugin-common` discovery convention (`WEAVE_PLUGINS_STATE_DIR`,
+/// falling back to the platform state directory).
+fn publish_discovery(address: &SocketAddr) -> Result<RecordGuard, String> {
+    let guard = RecordGuard::new(SERVICE_NAME, std::process::id());
+    let mut entry =
+        ServiceRecord::new(format!("http://{address}"), std::process::id(), version::CRATE_VERSION);
+    entry.engine_version = Some(version::BOBINE_VERSION.to_string());
+    guard.publish(&entry).map_err(|err| format!("cannot publish discovery record: {err}"))?;
+    Ok(guard)
 }
 
 fn serve_standalone(
@@ -361,9 +363,7 @@ fn serve_standalone(
             .with_graceful_shutdown(stop_signal(stop))
             .await
             .map_err(|err| format!("server failed: {err}"))?;
-        if let Some(discovery) = discovery {
-            discovery.remove();
-        }
+        discovery.remove();
         eprintln!("bobine-plugin: stopped");
         Ok(())
     })
@@ -454,9 +454,7 @@ fn serve_weave_node(options: Options, token: Option<Arc<str>>, ort: ort::Resolve
     let service_result = service::run(&node::WEAVE_NODES);
     let _ = shutdown.send(true);
     let http_result = handle.join().unwrap_or_else(|_| Err("HTTP thread panicked".to_string()));
-    if let Some(discovery) = discovery {
-        discovery.remove();
-    }
+    discovery.remove();
     service_result?;
     http_result?;
     eprintln!("bobine-plugin: stopped");

@@ -27,11 +27,16 @@ version and platform:
 | Platform key | Runner | Archive |
 |---|---|---|
 | `windows-x86_64` | `windows-latest` | `craie-v0.1.0-windows-x86_64.zip` |
-| `linux-x86_64` | `ubuntu-latest` | `craie-v0.1.0-linux-x86_64.tar.gz` |
-| `macos-aarch64` | `macos-latest` | `craie-v0.1.0-macos-aarch64.tar.gz` |
+| `linux-x86_64` | `ubuntu-latest` | `craie-v0.1.0-linux-x86_64.zip` |
+| `macos-aarch64` | `macos-latest` | `craie-v0.1.0-macos-aarch64.zip` |
 
 (Replace `craie` with `embroider` or `bobine` and keep the binary name from
-the table above.) Each archive unpacks into a directory containing:
+the table above.) Every platform uses a zip archive because Weave's installer
+(`weave-plugin/src/provision.rs`) only unpacks zip: it rejects symlink entries
+and restores Unix mode bits on Unix. Archives therefore contain no symlinks,
+and on Linux/macOS store the executable mode for `bin/<binary>` (the runners
+create them with `zip -X -r` so the mode survives Weave's unpacking). Each
+archive unpacks into a directory containing:
 
 ```text
 weave-plugin.toml
@@ -52,7 +57,10 @@ SHA-256 are pinned in `.github/workflows/release.yml`). The library is placed
 next to the binary in `bin/` (`onnxruntime.dll` with
 `onnxruntime_providers_shared.dll` on Windows,
 `libonnxruntime.so.1.28.0` with `libonnxruntime_providers_shared.so` on Linux,
-`libonnxruntime.1.28.0.dylib` on macOS), and its `LICENSE` and
+`libonnxruntime.1.28.0.dylib` on macOS). These are the real library files, not
+the distribution's symlink chain: embroider's lookup finds the Linux
+`libonnxruntime.so.1.28.0` by its versioned `.so.` name and the macOS
+`libonnxruntime.1.28.0.dylib` by its versioned `.dylib` name. Its `LICENSE` and
 `ThirdPartyNotices.txt` ship as `LICENSES/onnxruntime-LICENSE.txt` and
 `LICENSES/onnxruntime-ThirdPartyNotices.txt`. The bobine archive ships no ONNX
 Runtime of its own: it requires `opticswolf/embroider` and loads the library
@@ -62,8 +70,8 @@ Compute a lowercase 64-character hex SHA-256 of each archive and publish both
 the archive and its digest as GitHub release assets on the tag:
 
 ```sh
-sha256sum craie-v0.1.0-linux-x86_64.tar.gz
-shasum -a 256 craie-v0.1.0-macos-aarch64.tar.gz
+sha256sum craie-v0.1.0-linux-x86_64.zip
+shasum -a 256 craie-v0.1.0-macos-aarch64.zip
 certutil -hashfile craie-v0.1.0-windows-x86_64.zip SHA256
 ```
 
@@ -86,11 +94,11 @@ the published asset URL and SHA-256:
       "sha256": "<64 lowercase hex>"
     },
     "linux-x86_64": {
-      "url": "https://github.com/opticsWolf/weave-plugins/releases/download/craie-v0.1.0/craie-v0.1.0-linux-x86_64.tar.gz",
+      "url": "https://github.com/opticsWolf/weave-plugins/releases/download/craie-v0.1.0/craie-v0.1.0-linux-x86_64.zip",
       "sha256": "<64 lowercase hex>"
     },
     "macos-aarch64": {
-      "url": "https://github.com/opticsWolf/weave-plugins/releases/download/craie-v0.1.0/craie-v0.1.0-macos-aarch64.tar.gz",
+      "url": "https://github.com/opticsWolf/weave-plugins/releases/download/craie-v0.1.0/craie-v0.1.0-macos-aarch64.zip",
       "sha256": "<64 lowercase hex>"
     }
   }
@@ -129,15 +137,18 @@ The workflow:
    checks the manifest declares the same version.
 2. Builds the plugin on `windows-latest`, `ubuntu-latest` and `macos-latest`,
    stages the archive layout above (rewriting the Windows manifest path to
-   `bin/<binary>.exe`, and adding embroider's pinned ONNX Runtime library and
-   licenses), and creates `<tag>-windows-x86_64.zip`,
-   `<tag>-linux-x86_64.tar.gz` and `<tag>-macos-aarch64.tar.gz`.
-3. Smoke-tests each unpacked archive: runs `<binary> --version`; for
-   embroider it also starts `--listen 127.0.0.1:0`, reads the startup JSON
-   line, checks `GET /health` reports the bundled ORT library path
-   (`ort_dylib` exists and matches `bin/<library>`), and shuts the host down
-   through `POST /admin/shutdown`. Bobine's smoke test is `--version` (it
-   loads embroider's ORT at runtime).
+   `bin/<binary>.exe`, and adding embroider's pinned ONNX Runtime real library
+   files and licenses), and creates `<tag>-windows-x86_64.zip`,
+   `<tag>-linux-x86_64.zip` and `<tag>-macos-aarch64.zip`. The Unix zips are
+   built with `zip -X -r` so the executable mode of `bin/<binary>` is stored.
+3. Smoke-tests each unpacked zip: checks the zip entries contain no symlinks,
+   require the executable bits on the Unix `bin/<binary>`, unpacks the zip
+   (`unzip` on Linux/macOS, `7z` on Windows), verifies the binary is
+   executable and runs `<binary> --version`; for embroider it also starts
+   `--listen 127.0.0.1:0`, reads the startup JSON line, checks `GET /health`
+   reports the bundled ORT library path (`ort_dylib` exists and matches
+   `bin/<library>`), and shuts the host down through `POST /admin/shutdown`.
+   Bobine's smoke test is `--version` (it loads embroider's ORT at runtime).
 4. In a final job with `permissions: contents: write`, computes the lowercase
    SHA-256 of every archive, writes `<archive>.sha256` files and a
    `SHA256SUMS`, prints the matching `packaging/plugins.json` entry into the
