@@ -1,10 +1,14 @@
-# Release build stub for weave-plugins.
+# Release workflow for weave-plugins.
 #
 # Triggered by per-plugin tags: craie-v0.1.0, embroider-v0.1.0,
-# bobine-v0.1.0, ... (see RELEASING.md). Builds the tagged plugin's binary
-# on Windows, Linux and macOS and uploads a staged set directory as a
-# workflow artifact. Publishing the GitHub release, computing archive
-# SHA-256s and updating Weave's packaging/plugins.json stay manual for now.
+# bobine-v0.1.0, ... (see RELEASING.md). Also dispatchable with a `tag`
+# input to rebuild an existing tag from the workflow on the dispatched ref;
+# `dry_run` skips only the GitHub release step. Builds the tagged plugin's
+# binary on Windows, Linux and macOS, packages the per-platform archive
+# (embroider also ships the pinned ONNX Runtime CPU library), smoke-tests
+# the unpacked archive, then hashes every archive, prints the matching
+# packaging/plugins.json entry in the job summary and creates or updates the
+# GitHub release.
 
 name: release
 
@@ -14,6 +18,17 @@ on:
       - 'craie-v*'
       - 'embroider-v*'
       - 'bobine-v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Plugin tag to build and release (e.g. embroider-v0.1.0)'
+        required: true
+        type: string
+      dry_run:
+        description: 'Skip creating or updating the GitHub release'
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: read
@@ -23,55 +38,414 @@ env:
   CARGO_INCREMENTAL: "0"
   CARGO_PROFILE_RELEASE_DEBUG: "0"
 
+defaults:
+  run:
+    shell: bash
+
 jobs:
-  build:
-    name: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [windows-latest, ubuntu-latest, macos-latest]
-    runs-on: ${{ matrix.os }}
+  prepare:
+    name: resolve tag
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.tag.outputs.tag }}
+      plugin: ${{ steps.tag.outputs.plugin }}
+      plugin_id: ${{ steps.tag.outputs.plugin_id }}
+      version: ${{ steps.tag.outputs.version }}
+      package: ${{ steps.tag.outputs.package }}
+      binary: ${{ steps.tag.outputs.binary }}
+      manifest: ${{ steps.tag.outputs.manifest }}
     steps:
-      - uses: actions/checkout@v4
-      - name: Identify plugin from tag
-        id: plugin
+      - name: Resolve tag and plugin
+        id: tag
         shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_TAG: ${{ inputs.tag }}
+          REF_NAME: ${{ github.ref_name }}
         run: |
-          tag="${GITHUB_REF_NAME}"
+          set -euo pipefail
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            tag="$INPUT_TAG"
+          else
+            tag="$REF_NAME"
+          fi
           case "$tag" in
-            craie-v*) package=craie; binary=craie; manifest=plugins/craie/weave-plugin.toml ;;
-            embroider-v*) package=embroider-plugin; binary=embroider; manifest=plugins/embroider/weave-plugin.toml ;;
-            bobine-v*) package=bobine-plugin; binary=bobine-plugin; manifest=plugins/bobine/weave-plugin.toml ;;
+            craie-v*) plugin=craie; package=craie; binary=craie; manifest=plugins/craie/weave-plugin.toml ;;
+            embroider-v*) plugin=embroider; package=embroider-plugin; binary=embroider; manifest=plugins/embroider/weave-plugin.toml ;;
+            bobine-v*) plugin=bobine; package=bobine-plugin; binary=bobine-plugin; manifest=plugins/bobine/weave-plugin.toml ;;
             *) echo "unexpected tag: $tag" >&2; exit 1 ;;
           esac
+          version="${tag#*-v}"
+          if ! printf '%s' "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+([-.+][0-9A-Za-z.-]+)?$'; then
+            echo "tag does not carry a semver version: $tag" >&2
+            exit 1
+          fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "plugin=$plugin" >> "$GITHUB_OUTPUT"
+          echo "plugin_id=opticswolf/$plugin" >> "$GITHUB_OUTPUT"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "package=$package" >> "$GITHUB_OUTPUT"
           echo "binary=$binary" >> "$GITHUB_OUTPUT"
           echo "manifest=$manifest" >> "$GITHUB_OUTPUT"
+
+  build:
+    name: ${{ matrix.platform }}
+    needs: prepare
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # ONNX Runtime 1.28.0 is the runtime `ort =2.0.0-rc.13` expects.
+          # Digests are the official microsoft/onnxruntime v1.28.0 CPU assets.
+          - os: windows-latest
+            platform: windows-x86_64
+            archive_ext: zip
+            ort_asset: onnxruntime-win-x64-1.28.0.zip
+            ort_sha256: abef733dacbe2f571547a7150b479b5cb9cc0df22f96c24983a42cadb1b4f8bc
+            ort_root: onnxruntime-win-x64-1.28.0
+            ort_lib: onnxruntime.dll
+            ort_extra: onnxruntime_providers_shared.dll
+          - os: ubuntu-latest
+            platform: linux-x86_64
+            archive_ext: tar.gz
+            ort_asset: onnxruntime-linux-x64-1.28.0.tgz
+            ort_sha256: a3e1b79d7bb1bf09696ce675f49e4064e6c81f6202b8225624fff0e93f8d6407
+            ort_root: onnxruntime-linux-x64-1.28.0
+            ort_lib: libonnxruntime.so.1.28.0
+            ort_extra: libonnxruntime_providers_shared.so
+          - os: macos-latest
+            platform: macos-aarch64
+            archive_ext: tar.gz
+            ort_asset: onnxruntime-osx-arm64-1.28.0.tgz
+            ort_sha256: 1268b359718099bde2cedb55787f182a130067bc4f31e8c88478c445b850d3d8
+            ort_root: onnxruntime-osx-arm64-1.28.0
+            ort_lib: libonnxruntime.1.28.0.dylib
+            ort_extra: ''
+    runs-on: ${{ matrix.os }}
+    env:
+      TAG: ${{ needs.prepare.outputs.tag }}
+      PLUGIN: ${{ needs.prepare.outputs.plugin }}
+      VERSION: ${{ needs.prepare.outputs.version }}
+      PACKAGE: ${{ needs.prepare.outputs.package }}
+      BINARY: ${{ needs.prepare.outputs.binary }}
+      MANIFEST: ${{ needs.prepare.outputs.manifest }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: refs/tags/${{ needs.prepare.outputs.tag }}
+          persist-credentials: false
+      - name: Check manifest version
+        shell: bash
+        run: |
+          set -euo pipefail
+          grep -q "^version = \"${VERSION}\"" "$MANIFEST" || {
+            echo "$MANIFEST does not declare version $VERSION (tag $TAG)" >&2
+            exit 1
+          }
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: . -> target
       - name: cargo build --release
-        run: cargo build --release -p ${{ steps.plugin.outputs.package }}
+        run: cargo build --release -p "$PACKAGE"
       - name: Stage plugin set
         shell: bash
         run: |
-          binary="${{ steps.plugin.outputs.binary }}"
-          manifest="${{ steps.plugin.outputs.manifest }}"
-          tag="${GITHUB_REF_NAME}"
+          set -euo pipefail
+          stage="dist/${TAG}-${{ matrix.platform }}"
+          rm -rf "$stage"
+          mkdir -p "$stage/bin" "$stage/LICENSES"
           ext=""
-          if [ "$RUNNER_OS" = "Windows" ]; then ext=".exe"; fi
-          stage="dist/${tag}-${RUNNER_OS}"
-          mkdir -p "$stage/bin"
-          cp "target/release/${binary}${ext}" "$stage/bin/${binary}${ext}"
-          cp "$manifest" "$stage/weave-plugin.toml"
+          if [ "${{ matrix.platform }}" = "windows-x86_64" ]; then ext=".exe"; fi
+          cp "target/release/${BINARY}${ext}" "$stage/bin/${BINARY}${ext}"
+          cp "$MANIFEST" "$stage/weave-plugin.toml"
           if [ -n "$ext" ]; then
-            sed -i "s|path = \"bin/${binary}\"|path = \"bin/${binary}${ext}\"|" "$stage/weave-plugin.toml"
+            sed -i "s|path = \"bin/${BINARY}\"|path = \"bin/${BINARY}${ext}\"|" "$stage/weave-plugin.toml"
           fi
           cp LICENSE "$stage/LICENSE"
-          mkdir -p "$stage/LICENSES"
           cp LICENSES/AGPL-3.0-only.txt "$stage/LICENSES/AGPL-3.0-only.txt"
+
+          if [ "$PLUGIN" = "embroider" ]; then
+            ort_asset="${{ matrix.ort_asset }}"
+            ort_sha256="${{ matrix.ort_sha256 }}"
+            ort_root="${{ matrix.ort_root }}"
+            ort_lib="${{ matrix.ort_lib }}"
+            ort_extra="${{ matrix.ort_extra }}"
+            mkdir -p ort-cache/extracted
+            curl -fsSL --retry 3 -o "ort-cache/$ort_asset" \
+              "https://github.com/microsoft/onnxruntime/releases/download/v1.28.0/$ort_asset"
+            if command -v sha256sum >/dev/null 2>&1; then
+              printf '%s  %s\n' "$ort_sha256" "ort-cache/$ort_asset" | sha256sum -c -
+            else
+              printf '%s  %s\n' "$ort_sha256" "ort-cache/$ort_asset" | shasum -a 256 -c -
+            fi
+            case "$ort_asset" in
+              *.zip)
+                seven_zip() {
+                  if command -v 7z >/dev/null 2>&1; then 7z "$@"; else "/c/Program Files/7-Zip/7z.exe" "$@"; fi
+                }
+                seven_zip x -y "-oort-cache/extracted" "ort-cache/$ort_asset" >/dev/null
+                ;;
+              *.tgz)
+                members=("$ort_root/lib/$ort_lib" "$ort_root/LICENSE" "$ort_root/ThirdPartyNotices.txt")
+                if [ -n "$ort_extra" ]; then
+                  members+=("$ort_root/lib/$ort_extra")
+                fi
+                tar -xzf "ort-cache/$ort_asset" -C ort-cache/extracted "${members[@]}"
+                ;;
+            esac
+            cp "ort-cache/extracted/$ort_root/lib/$ort_lib" "$stage/bin/$ort_lib"
+            if [ -n "$ort_extra" ]; then
+              cp "ort-cache/extracted/$ort_root/lib/$ort_extra" "$stage/bin/$ort_extra"
+            fi
+            cp "ort-cache/extracted/$ort_root/LICENSE" "$stage/LICENSES/onnxruntime-LICENSE.txt"
+            cp "ort-cache/extracted/$ort_root/ThirdPartyNotices.txt" "$stage/LICENSES/onnxruntime-ThirdPartyNotices.txt"
+          fi
+      - name: Create archive
+        shell: bash
+        run: |
+          set -euo pipefail
+          archive="dist/${TAG}-${{ matrix.platform }}.${{ matrix.archive_ext }}"
+          stage="dist/${TAG}-${{ matrix.platform }}"
+          rm -f "$archive"
+          if [ "${{ matrix.archive_ext }}" = "zip" ]; then
+            seven_zip() {
+              if command -v 7z >/dev/null 2>&1; then 7z "$@"; else "/c/Program Files/7-Zip/7z.exe" "$@"; fi
+            }
+            (cd "$stage" && seven_zip a -tzip "../$(basename "$archive")" . >/dev/null)
+          else
+            tar -czf "$archive" -C "$stage" weave-plugin.toml bin LICENSE LICENSES
+          fi
+          ls -l "$archive"
+      - name: Smoke test archive
+        shell: bash
+        run: |
+          set -euo pipefail
+          platform="${{ matrix.platform }}"
+          archive="dist/${TAG}-${platform}.${{ matrix.archive_ext }}"
+          smoke="smoke/${platform}"
+          rm -rf "$smoke"
+          mkdir -p "$smoke"
+          if [ "${{ matrix.archive_ext }}" = "zip" ]; then
+            seven_zip() {
+              if command -v 7z >/dev/null 2>&1; then 7z "$@"; else "/c/Program Files/7-Zip/7z.exe" "$@"; fi
+            }
+            seven_zip x -y "-o$smoke" "$archive" >/dev/null
+          else
+            tar -xzf "$archive" -C "$smoke"
+          fi
+          test -f "$smoke/weave-plugin.toml"
+          test -f "$smoke/LICENSE"
+          test -f "$smoke/LICENSES/AGPL-3.0-only.txt"
+          case "$platform" in
+            windows-x86_64|linux-x86_64)
+              arch="$(uname -m)"
+              [ "$arch" = "x86_64" ] || { echo "expected an x86_64 runner, got $arch" >&2; exit 1; }
+              ;;
+            macos-aarch64)
+              arch="$(uname -m)"
+              [ "$arch" = "arm64" ] || { echo "expected an arm64 runner, got $arch" >&2; exit 1; }
+              ;;
+          esac
+          ext=""
+          if [ "$platform" = "windows-x86_64" ]; then ext=".exe"; fi
+          bin="$smoke/bin/${BINARY}${ext}"
+          test -f "$bin"
+          version_line="$("$bin" --version)"
+          echo "$version_line"
+          printf '%s\n' "$version_line" | grep -Fq "$VERSION"
+
+          if [ "$PLUGIN" = "embroider" ]; then
+            ort_lib="${{ matrix.ort_lib }}"
+            test -f "$smoke/bin/$ort_lib"
+            test -f "$smoke/LICENSES/onnxruntime-LICENSE.txt"
+            test -f "$smoke/LICENSES/onnxruntime-ThirdPartyNotices.txt"
+            # The archive must resolve its own bundled ORT library.
+            unset ORT_DYLIB_PATH
+            "$bin" --listen 127.0.0.1:0 > "$smoke/embroider.stdout" 2> "$smoke/embroider.stderr" &
+            host_pid=$!
+            cleanup() { kill "$host_pid" 2>/dev/null || true; }
+            trap cleanup EXIT
+            line=""
+            for ((i = 0; i < 120; i++)); do
+              if [ -s "$smoke/embroider.stdout" ]; then
+                line="$(head -n 1 "$smoke/embroider.stdout")"
+                break
+              fi
+              if ! kill -0 "$host_pid" 2>/dev/null; then
+                echo "embroider exited before announcing its URL" >&2
+                cat "$smoke/embroider.stderr" >&2
+                exit 1
+              fi
+              sleep 0.25
+            done
+            if [ -z "$line" ]; then
+              echo "embroider did not print its startup line" >&2
+              cat "$smoke/embroider.stderr" >&2
+              exit 1
+            fi
+            echo "startup: $line"
+            py=""
+            for candidate in python3 python; do
+              if command -v "$candidate" >/dev/null 2>&1 && "$candidate" --version >/dev/null 2>&1; then
+                py="$candidate"
+                break
+              fi
+            done
+            if [ -z "$py" ]; then echo "python is required for the smoke test" >&2; exit 1; fi
+            url="$(printf '%s' "$line" | "$py" -c 'import json,sys; print(json.load(sys.stdin)["url"])')"
+            health="$(curl -fsS "$url/health")"
+            echo "$health"
+            bin_dir="$(cd "$smoke/bin" && pwd)"
+            if command -v cygpath >/dev/null 2>&1; then bin_dir="$(cygpath -w "$bin_dir")"; fi
+          printf '%s' "$health" | "$py" -c '
+          import json, os, sys
+          health = json.load(sys.stdin)
+          assert health.get("ok") is True, health
+          dylib = health.get("ort_dylib")
+          assert isinstance(dylib, str) and dylib, f"health did not report ort_dylib: {health}"
+          assert health.get("ort_dylib_exists") is True, health
+          expected = os.path.join(sys.argv[1], sys.argv[2])
+          assert os.path.normcase(os.path.realpath(dylib)) == os.path.normcase(os.path.realpath(expected)), (
+              f"embroider reported {dylib!r}, expected bundled {expected!r}"
+          )
+          print(f"health reports bundled ORT at {dylib}")
+          ' "$bin_dir" "$ort_lib"
+            curl -fsS -X POST -H 'Content-Type: application/json' -d '{}' "$url/admin/shutdown" >/dev/null
+            stopped=0
+            for ((i = 0; i < 80; i++)); do
+              if ! kill -0 "$host_pid" 2>/dev/null; then stopped=1; break; fi
+              sleep 0.25
+            done
+            if [ "$stopped" != "1" ]; then
+              echo "embroider did not stop after /admin/shutdown" >&2
+              cat "$smoke/embroider.stderr" >&2
+              exit 1
+            fi
+            wait "$host_pid"
+            trap - EXIT
+            echo "embroider smoke test passed"
+          else
+            echo "${PLUGIN} smoke test passed (--version)"
+          fi
       - uses: actions/upload-artifact@v4
         with:
-          name: ${{ github.ref_name }}-${{ runner.os }}
-          path: dist/
+          name: archive-${{ matrix.platform }}
+          path: dist/${{ needs.prepare.outputs.tag }}-${{ matrix.platform }}.${{ matrix.archive_ext }}
+          if-no-files-found: error
+
+  publish:
+    name: hash and release
+    needs: [prepare, build]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      TAG: ${{ needs.prepare.outputs.tag }}
+      PLUGIN: ${{ needs.prepare.outputs.plugin }}
+      PLUGIN_ID: ${{ needs.prepare.outputs.plugin_id }}
+      VERSION: ${{ needs.prepare.outputs.version }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Compute SHA-256 digests
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd dist
+          ls -l
+          archives=(
+            "${TAG}-windows-x86_64.zip"
+            "${TAG}-linux-x86_64.tar.gz"
+            "${TAG}-macos-aarch64.tar.gz"
+          )
+          : > SHA256SUMS
+          for archive in "${archives[@]}"; do
+            test -f "$archive"
+            hash="$(sha256sum "$archive" | awk '{print $1}')"
+            if ! printf '%s' "$hash" | grep -Eq '^[0-9a-f]{64}$'; then
+              echo "invalid sha256 for $archive: $hash" >&2
+              exit 1
+            fi
+            printf '%s  %s\n' "$hash" "$archive" > "${archive}.sha256"
+            printf '%s  %s\n' "$hash" "$archive" >> SHA256SUMS
+          done
+          cat SHA256SUMS
+      - name: Print packaging/plugins.json entry
+        shell: bash
+        env:
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          entry="$(python3 -c '
+          import json, os
+
+          repo = os.environ["REPO"]
+          tag = os.environ["TAG"]
+          plugin = os.environ["PLUGIN"]
+          plugin_id = os.environ["PLUGIN_ID"]
+          version = os.environ["VERSION"]
+
+          hashes = {}
+          with open("dist/SHA256SUMS", encoding="utf-8") as handle:
+              for line in handle:
+                  line = line.strip()
+                  if not line:
+                      continue
+                  digest, name = line.split(None, 1)
+                  hashes[name.strip()] = digest
+
+          entry = {
+              "id": plugin_id,
+              "version": version,
+              "weave": ">=0.3,<0.4",
+              "contracts": {"weave-node": "1.4"},
+          }
+          if plugin == "bobine":
+              entry["requires"] = {"opticswolf/embroider": ">=0.1,<0.2"}
+          entry["platforms"] = {}
+          for platform, name in [
+              ("windows-x86_64", f"{tag}-windows-x86_64.zip"),
+              ("linux-x86_64", f"{tag}-linux-x86_64.tar.gz"),
+              ("macos-aarch64", f"{tag}-macos-aarch64.tar.gz"),
+          ]:
+              entry["platforms"][platform] = {
+                  "url": f"https://github.com/{repo}/releases/download/{tag}/{name}",
+                  "sha256": hashes[name],
+              }
+          print(json.dumps(entry, indent=2))
+          ')"
+          printf '%s\n' "$entry"
+          {
+            echo "### packaging/plugins.json entry for \`${TAG}\`"
+            echo
+            echo '```json'
+            printf '%s\n' "$entry"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Create or update GitHub release
+        if: ${{ github.event_name != 'workflow_dispatch' || inputs.dry_run == false }}
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          cd dist
+          assets=(
+            "${TAG}-windows-x86_64.zip"
+            "${TAG}-linux-x86_64.tar.gz"
+            "${TAG}-macos-aarch64.tar.gz"
+            "${TAG}-windows-x86_64.zip.sha256"
+            "${TAG}-linux-x86_64.tar.gz.sha256"
+            "${TAG}-macos-aarch64.tar.gz.sha256"
+            "SHA256SUMS"
+          )
+          for asset in "${assets[@]}"; do test -f "$asset"; done
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "${assets[@]}" --clobber
+          else
+            gh release create "$TAG" "${assets[@]}" --verify-tag --title "$TAG" --notes "Release $TAG"
+          fi
