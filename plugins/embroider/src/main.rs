@@ -11,7 +11,7 @@
 //!
 //! Two modes:
 //!
-//! - `embroider --weave-node`: a weave-node 1.4 service child under Weave's
+//! - `embroider --weave-node`: a weave-node 2.0 service child under Weave's
 //!   plugin host. It binds a loopback port itself, answers the weave-node
 //!   handshake (no node kinds), writes a discovery file and stops cleanly when
 //!   the host says `bye` or closes its stdin.
@@ -469,7 +469,7 @@ async fn serve(options: Options, token: Option<Arc<str>>) -> Result<(), String> 
     served
 }
 
-/// `--weave-node`: a weave-node 1.4 service child under Weave's plugin host.
+/// `--weave-node`: a weave-node 2.0 service child under Weave's plugin host.
 fn run_weave_node() -> ExitCode {
     let options = Options::defaults();
     let token = match startup_token(&options) {
@@ -485,7 +485,7 @@ fn run_weave_node() -> ExitCode {
     let out = Arc::new(Mutex::new(std::io::stdout()));
     let hello = json!({
         "op": "hello",
-        "revision": "weave-node 1.4",
+        "revision": "weave-node 2.0",
         "pid": std::process::id(),
         "crate": env!("CARGO_PKG_NAME"),
         "version": env!("CARGO_PKG_VERSION"),

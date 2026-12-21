@@ -91,6 +91,6 @@ deny = [
 # decision, not a pull request.
 unknown-registry = "deny"
 unknown-git = "deny"
-# weave-node is pinned by rev to opticsWolf/Weave until a Weave 0.3.0 tag
-# exists with weave-node 1.4 (see the TODO in Cargo.toml).
+# weave-node is pinned by rev to opticsWolf/Weave until a Weave tag
+# exists with weave-node 2.0 (see the TODO in Cargo.toml).
 allow-git = ["https://github.com/opticsWolf/Weave"]

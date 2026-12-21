@@ -14,7 +14,7 @@ members = [
 ]
 
 [workspace.package]
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
 authors = ["opticsWolf"]
 # coderadar 0.19 needs Rust 1.97; the toolchain is Weave's stable channel.
@@ -23,11 +23,10 @@ rust-version = "1.97"
 [workspace.dependencies]
 plugin-common = { path = "crates/plugin-common" }
 
-# TODO(weave-plugins): switch to a Weave tag (v0.3.0, which ships
-# weave-node 1.4) once that tag exists. Until then pin the current
-# origin/dev_okfgraph commit, the branch that carries weave-node 1.4 and
-# weave-plugin 1.2.
-weave-node = { git = "https://github.com/opticsWolf/Weave", rev = "794de1019dc886ba4726dde9bb63570aa01478e9" }
+# TODO(weave-plugins): switch to a Weave tag once one ships weave-node 2.0.
+# Until then pin the Weave d1-declaration-2 commit, the branch that carries
+# weave-node 2.0, weave-declaration-2 and weave-plugin 1.2.
+weave-node = { git = "https://github.com/opticsWolf/Weave", rev = "11cd21e094cea539b26dd5d15f7c01fd770218d6" }
 
 # CodeRadar 0.19 on crates.io: no default features, so no Python bindings,
 # no CLI/MCP and no `embed` feature; `watcher` gives the graph watcher

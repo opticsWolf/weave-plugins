@@ -1,7 +1,7 @@
 // Copyright (c) 2026 opticsWolf
 // SPDX-License-Identifier: AGPL-3.0-only
 
-//! The weave-node 1.4 service loop (`bobine-plugin --weave-node`).
+//! The weave-node 2.0 service loop (`bobine-plugin --weave-node`).
 //!
 //! This mirrors the SDK's `process::serve_service` frame semantics, but returns
 //! cleanly on `bye` / end-of-file instead of calling `std::process::exit`: the
@@ -200,7 +200,7 @@ pub fn run(plugin: &'static Plugin) -> Result<(), String> {
     }
     let hello = json!({
         "op": "hello",
-        "revision": "weave-node 1.4",
+        "revision": "weave-node 2.0",
         "pid": std::process::id(),
         "crate": plugin.name,
         "version": plugin.version,
@@ -397,7 +397,7 @@ pub fn run(plugin: &'static Plugin) -> Result<(), String> {
             }
             "bye" => break,
             other => {
-                if !error(&out, &format!("{other:?} is not an op of weave-node 1.4")) {
+                if !error(&out, &format!("{other:?} is not an op of weave-node 2.0")) {
                     break;
                 }
             }

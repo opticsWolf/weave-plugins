@@ -537,7 +537,7 @@ dependencies = [
 
 [[package]]
 name = "bobine-plugin"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "axum",
  "bobine",
@@ -975,7 +975,7 @@ dependencies = [
 
 [[package]]
 name = "craie"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "coderadar",
  "plugin-common",
@@ -1401,7 +1401,7 @@ dependencies = [
 
 [[package]]
 name = "embroider-plugin"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "axum",
  "base64 0.22.1",
@@ -4784,7 +4784,7 @@ dependencies = [
 
 [[package]]
 name = "plugin-common"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "dirs",
  "libc",
@@ -7075,7 +7075,7 @@ dependencies = [
 [[package]]
 name = "weave-array"
 version = "0.2.6"
-source = "git+https://github.com/opticsWolf/Weave?rev=794de1019dc886ba4726dde9bb63570aa01478e9#794de1019dc886ba4726dde9bb63570aa01478e9"
+source = "git+https://github.com/opticsWolf/Weave?rev=11cd21e094cea539b26dd5d15f7c01fd770218d6#11cd21e094cea539b26dd5d15f7c01fd770218d6"
 dependencies = [
  "serde_json",
 ]
@@ -7083,7 +7083,7 @@ dependencies = [
 [[package]]
 name = "weave-node"
 version = "0.2.6"
-source = "git+https://github.com/opticsWolf/Weave?rev=794de1019dc886ba4726dde9bb63570aa01478e9#794de1019dc886ba4726dde9bb63570aa01478e9"
+source = "git+https://github.com/opticsWolf/Weave?rev=11cd21e094cea539b26dd5d15f7c01fd770218d6#11cd21e094cea539b26dd5d15f7c01fd770218d6"
 dependencies = [
  "libc",
  "serde_json",
@@ -7097,7 +7097,7 @@ dependencies = [
 [[package]]
 name = "weave-node-macros"
 version = "0.2.6"
-source = "git+https://github.com/opticsWolf/Weave?rev=794de1019dc886ba4726dde9bb63570aa01478e9#794de1019dc886ba4726dde9bb63570aa01478e9"
+source = "git+https://github.com/opticsWolf/Weave?rev=11cd21e094cea539b26dd5d15f7c01fd770218d6#11cd21e094cea539b26dd5d15f7c01fd770218d6"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -7107,7 +7107,7 @@ dependencies = [
 [[package]]
 name = "weave-protocol"
 version = "0.2.6"
-source = "git+https://github.com/opticsWolf/Weave?rev=794de1019dc886ba4726dde9bb63570aa01478e9#794de1019dc886ba4726dde9bb63570aa01478e9"
+source = "git+https://github.com/opticsWolf/Weave?rev=11cd21e094cea539b26dd5d15f7c01fd770218d6#11cd21e094cea539b26dd5d15f7c01fd770218d6"
 dependencies = [
  "memmap2",
  "serde_json",

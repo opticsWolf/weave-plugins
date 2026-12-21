@@ -85,20 +85,20 @@ the published asset URL and SHA-256:
 ```json
 {
   "id": "opticswolf/craie",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "weave": ">=0.3,<0.4",
-  "contracts": { "weave-node": "1.4" },
+  "contracts": { "weave-node": "2.0" },
   "platforms": {
     "windows-x86_64": {
-      "url": "https://github.com/opticsWolf/weave-plugins/releases/download/craie-v0.1.0/craie-v0.1.0-windows-x86_64.zip",
+      "url": "https://github.com/opticsWolf/weave-plugins/releases/download/craie-v0.2.0/craie-v0.2.0-windows-x86_64.zip",
       "sha256": "<64 lowercase hex>"
     },
     "linux-x86_64": {
-      "url": "https://github.com/opticsWolf/weave-plugins/releases/download/craie-v0.1.0/craie-v0.1.0-linux-x86_64.zip",
+      "url": "https://github.com/opticsWolf/weave-plugins/releases/download/craie-v0.2.0/craie-v0.2.0-linux-x86_64.zip",
       "sha256": "<64 lowercase hex>"
     },
     "macos-aarch64": {
-      "url": "https://github.com/opticsWolf/weave-plugins/releases/download/craie-v0.1.0/craie-v0.1.0-macos-aarch64.zip",
+      "url": "https://github.com/opticsWolf/weave-plugins/releases/download/craie-v0.2.0/craie-v0.2.0-macos-aarch64.zip",
       "sha256": "<64 lowercase hex>"
     }
   }
@@ -106,7 +106,7 @@ the published asset URL and SHA-256:
 ```
 
 Embroider's entry has no `requires`; bobine's entry adds
-`"requires": { "opticswolf/embroider": ">=0.1,<0.2" }`; Craie has no
+`"requires": { "opticswolf/embroider": ">=0.2,<0.3" }`; Craie has no
 `requires` because embroider is optional for it (semantic ranking uses it
 only when installed, found through the host-published address or the
 standalone discovery file). Craie's `calls` can name the contracts it serves

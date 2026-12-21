@@ -1,4 +1,4 @@
-//! weave-node 1.4 service tests: handshake, declarations, compute (sync and
+//! weave-node 2.0 service tests: handshake, declarations, compute (sync and
 //! detached), the loopback HTTP wire and clean shutdown with discovery cleanup.
 
 mod harness;
@@ -146,9 +146,9 @@ fn service_handshakes_describes_and_publishes_discovery() {
     let mut service = Service::start();
     let (hello, _) = service.recv(Duration::from_secs(30));
     assert_eq!(hello["op"], "hello", "{hello}");
-    assert_eq!(hello["revision"], "weave-node 1.4", "{hello}");
+    assert_eq!(hello["revision"], "weave-node 2.0", "{hello}");
     assert_eq!(hello["crate"], "bobine-plugin", "{hello}");
-    assert_eq!(hello["version"], "0.1.0", "{hello}");
+    assert_eq!(hello["version"], "0.2.0", "{hello}");
     assert_eq!(hello["pid"], service.child.id(), "{hello}");
     assert_eq!(hello["contracts"], json!({}), "{hello}");
 
@@ -158,20 +158,23 @@ fn service_handshakes_describes_and_publishes_discovery() {
     let list = declarations["declarations"].as_array().expect("declarations[]");
     assert_eq!(list.len(), 1, "{declarations}");
     let decl = &list[0];
-    assert_eq!(decl["format"], "weave-declaration-1");
+    assert_eq!(decl["format"], "weave-declaration-2");
     assert_eq!(decl["kind"], "bobine.convert");
     assert_eq!(decl["module"], "bobine-plugin");
     assert_eq!(decl["execution"], "threaded");
     assert_eq!(decl["capabilities"], json!(["fs", "threads", "gpu"]));
+    assert_eq!(decl["state"]["api"], 2);
     let inputs: Vec<&str> =
-        decl["inputs"].as_array().unwrap().iter().filter_map(|p| p["name"].as_str()).collect();
+        decl["ports"]["inputs"].as_array().unwrap().iter().filter_map(|p| p["name"].as_str()).collect();
     assert_eq!(inputs, ["path", "output_dir", "settings"]);
     let outputs: Vec<&str> =
-        decl["outputs"].as_array().unwrap().iter().filter_map(|p| p["name"].as_str()).collect();
+        decl["ports"]["outputs"].as_array().unwrap().iter().filter_map(|p| p["name"].as_str()).collect();
     assert_eq!(
         outputs,
         ["markdown", "md_path", "assets_dir", "assets", "data_files", "page_count", "image_count"]
     );
+    assert_eq!(decl["ports"]["inputs"][0]["type"], "filepath");
+    assert_eq!(decl["ports"]["outputs"][1]["type"], "filepath");
     let controls = decl["controls"].as_array().expect("controls[]");
     assert!(controls.iter().any(|c| c["name"] == "path" && c["kind"] == "path"));
     assert!(controls.iter().any(|c| c["name"] == "output_dir" && c["mode"] == "folder"));
@@ -183,7 +186,7 @@ fn service_handshakes_describes_and_publishes_discovery() {
     // answers, and the loopback HTTP host answers `/health`.
     let record = service.discovery();
     assert_eq!(record["pid"], service.child.id());
-    assert_eq!(record["version"], "0.1.0");
+    assert_eq!(record["version"], "0.2.0");
     let url = record["url"].as_str().expect("discovery url");
     assert!(url.starts_with("http://127.0.0.1:"), "{record}");
     let address = url.trim_start_matches("http://");

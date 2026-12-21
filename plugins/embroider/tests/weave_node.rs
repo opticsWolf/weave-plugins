@@ -1,4 +1,4 @@
-//! weave-node 1.4 service-mode tests: the handshake, discovery file, HTTP wire
+//! weave-node 2.0 service-mode tests: the handshake, discovery file, HTTP wire
 //! and clean shutdown on `bye` and on closed stdin.
 
 use std::io::{BufReader, Read, Write};
@@ -105,7 +105,7 @@ fn service_answers_the_weave_node_handshake_serves_http_and_stops_on_bye() {
     let mut service = Service::start();
     let hello = read_frame(&mut service.stdout);
     assert_eq!(hello["op"], "hello", "{hello}");
-    assert_eq!(hello["revision"], "weave-node 1.4", "{hello}");
+    assert_eq!(hello["revision"], "weave-node 2.0", "{hello}");
     assert_eq!(hello["pid"], service.child.id(), "{hello}");
     assert_eq!(hello["crate"], env!("CARGO_PKG_NAME"), "{hello}");
     assert_eq!(hello["version"], env!("CARGO_PKG_VERSION"), "{hello}");

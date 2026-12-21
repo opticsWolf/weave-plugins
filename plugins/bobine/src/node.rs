@@ -260,26 +260,27 @@ mod tests {
     #[test]
     fn declaration_exposes_the_kind_ports_and_controls() {
         let decl = ConvertNode::declaration();
-        assert_eq!(decl["format"], "weave-declaration-1");
+        assert_eq!(decl["format"], "weave-declaration-2");
         assert_eq!(decl["kind"], "bobine.convert");
         assert_eq!(decl["execution"], "threaded");
         assert_eq!(decl["capabilities"], json!(["fs", "threads", "gpu"]));
+        assert_eq!(decl["state"]["api"], 2);
 
-        let input_names: Vec<&str> =
-            decl["inputs"].as_array().unwrap().iter().filter_map(|p| p["name"].as_str()).collect();
+        let inputs = decl["ports"]["inputs"].as_array().unwrap();
+        let input_names: Vec<&str> = inputs.iter().filter_map(|p| p["name"].as_str()).collect();
         assert_eq!(input_names, ["path", "output_dir", "settings"]);
-        assert_eq!(decl["inputs"][0]["datatype"], "filepath");
-        assert_eq!(decl["inputs"][1]["datatype"], "dirpath");
-        assert_eq!(decl["inputs"][2]["datatype"], "string");
+        assert_eq!(inputs[0]["type"], "filepath");
+        assert_eq!(inputs[1]["type"], "dirpath");
+        assert_eq!(inputs[2]["type"], "string");
 
-        let output_names: Vec<&str> =
-            decl["outputs"].as_array().unwrap().iter().filter_map(|p| p["name"].as_str()).collect();
+        let outputs = decl["ports"]["outputs"].as_array().unwrap();
+        let output_names: Vec<&str> = outputs.iter().filter_map(|p| p["name"].as_str()).collect();
         assert_eq!(
             output_names,
             ["markdown", "md_path", "assets_dir", "assets", "data_files", "page_count", "image_count"]
         );
-        assert_eq!(decl["outputs"][1]["datatype"], "filepath");
-        assert_eq!(decl["outputs"][2]["datatype"], "dirpath");
+        assert_eq!(outputs[1]["type"], "filepath");
+        assert_eq!(outputs[2]["type"], "dirpath");
 
         let controls = decl["controls"].as_array().unwrap();
         let by_name = |name: &str| {
