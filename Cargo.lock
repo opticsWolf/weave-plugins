@@ -7075,7 +7075,7 @@ dependencies = [
 [[package]]
 name = "weave-array"
 version = "0.2.6"
-source = "git+https://github.com/opticsWolf/Weave?rev=13bc9a9140acb576d8b693bfde1358653688bc59#13bc9a9140acb576d8b693bfde1358653688bc59"
+source = "git+https://github.com/opticsWolf/Weave?rev=11cd21e094cea539b26dd5d15f7c01fd770218d6#11cd21e094cea539b26dd5d15f7c01fd770218d6"
 dependencies = [
  "serde_json",
 ]
@@ -7083,7 +7083,7 @@ dependencies = [
 [[package]]
 name = "weave-node"
 version = "0.2.6"
-source = "git+https://github.com/opticsWolf/Weave?rev=13bc9a9140acb576d8b693bfde1358653688bc59#13bc9a9140acb576d8b693bfde1358653688bc59"
+source = "git+https://github.com/opticsWolf/Weave?rev=11cd21e094cea539b26dd5d15f7c01fd770218d6#11cd21e094cea539b26dd5d15f7c01fd770218d6"
 dependencies = [
  "libc",
  "serde_json",
@@ -7097,7 +7097,7 @@ dependencies = [
 [[package]]
 name = "weave-node-macros"
 version = "0.2.6"
-source = "git+https://github.com/opticsWolf/Weave?rev=13bc9a9140acb576d8b693bfde1358653688bc59#13bc9a9140acb576d8b693bfde1358653688bc59"
+source = "git+https://github.com/opticsWolf/Weave?rev=11cd21e094cea539b26dd5d15f7c01fd770218d6#11cd21e094cea539b26dd5d15f7c01fd770218d6"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -7107,7 +7107,7 @@ dependencies = [
 [[package]]
 name = "weave-protocol"
 version = "0.2.6"
-source = "git+https://github.com/opticsWolf/Weave?rev=13bc9a9140acb576d8b693bfde1358653688bc59#13bc9a9140acb576d8b693bfde1358653688bc59"
+source = "git+https://github.com/opticsWolf/Weave?rev=11cd21e094cea539b26dd5d15f7c01fd770218d6#11cd21e094cea539b26dd5d15f7c01fd770218d6"
 dependencies = [
  "memmap2",
  "serde_json",

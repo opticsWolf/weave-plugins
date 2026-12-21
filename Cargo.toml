@@ -26,7 +26,7 @@ plugin-common = { path = "crates/plugin-common" }
 # TODO(weave-plugins): switch to a Weave tag once one ships weave-node 2.0.
 # Until then pin the Weave d1-declaration-2 commit, the branch that carries
 # weave-node 2.0, weave-declaration-2 and weave-plugin 1.2.
-weave-node = { git = "https://github.com/opticsWolf/Weave", rev = "13bc9a9140acb576d8b693bfde1358653688bc59" }
+weave-node = { git = "https://github.com/opticsWolf/Weave", rev = "11cd21e094cea539b26dd5d15f7c01fd770218d6" }
 
 # CodeRadar 0.19 on crates.io: no default features, so no Python bindings,
 # no CLI/MCP and no `embed` feature; `watcher` gives the graph watcher
