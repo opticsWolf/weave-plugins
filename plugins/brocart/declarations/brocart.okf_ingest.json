@@ -1,0 +1,134 @@
+{
+  "format": "weave-declaration-2",
+  "kind": "brocart.okf_ingest",
+  "module": "brocart-plugin",
+  "language": "rust",
+  "provider": "process",
+  "meta": {
+    "name": "Knowledge Ingest",
+    "class": "Brocart",
+    "subclass": "Knowledge",
+    "summary": "Import files and store text as concepts in one Brocart knowledge graph.",
+    "description": "Puts sources into one OKFgraph knowledge graph: file paths become imports, raw text becomes a concept, and the tags and namespace it was told decide where they land. Wire a Knowledge Graph node's handle in to write through the graph someone else serves, or name a database to write to on its own.",
+    "tags": ["brocart", "knowledge", "okfgraph", "ingest", "memory"],
+    "aliases": ["okf_ingest", "ingest", "import"],
+    "icon": "database-import",
+    "title": "Knowledge Ingest",
+    "version": 1,
+    "supersedes": []
+  },
+  "execution": "threaded",
+  "resident": false,
+  "effects": {
+    "reads": ["fs"],
+    "writes": ["fs"],
+    "destructive": false,
+    "net": true,
+    "gpu": false,
+    "deterministic": false,
+    "cost": "expensive"
+  },
+  "capabilities": ["fs", "net", "threads"],
+  "ports": {
+    "inputs": [
+      {
+        "name": "knowledge_graph",
+        "type": "okf_graph",
+        "required": false,
+        "fallback": null,
+        "shape_hint": "the handle a Knowledge Graph node outputs",
+        "streams": false,
+        "description": "The graph to write to; empty means the db_path control is the graph."
+      },
+      {
+        "name": "sources",
+        "type": "list",
+        "required": false,
+        "fallback": null,
+        "shape_hint": "paths, text strings or {path,text,title,tags} maps",
+        "streams": false,
+        "description": "What to ingest: file paths to import, text to store as a concept, or maps with title/text/tags."
+      },
+      {
+        "name": "exec_in",
+        "type": "exec",
+        "required": false,
+        "fallback": null,
+        "shape_hint": "a trigger",
+        "streams": false,
+        "description": "Wire an agent's done or a trigger here to ingest again."
+      }
+    ],
+    "outputs": [
+      {
+        "name": "ingested_count",
+        "type": "int",
+        "streams": false,
+        "description": "How many sources the graph took."
+      },
+      {
+        "name": "job_report",
+        "type": "dict",
+        "streams": false,
+        "description": "One row per source: what it was, where it went, and what the graph answered."
+      },
+      {
+        "name": "knowledge_graph",
+        "type": "okf_graph",
+        "streams": false,
+        "description": "The same graph handle, so the graph can be queried downstream of the write."
+      }
+    ]
+  },
+  "controls": [
+    {
+      "kind": "path",
+      "name": "db_path",
+      "label": "Database",
+      "description": "The database to write to when no graph is wired; it must already exist.",
+      "role": "BIDIRECTIONAL",
+      "datatype": "filepath",
+      "persisted": true,
+      "default": "",
+      "mode": "save_file",
+      "filters": ["Knowledge DB (*.db)", "All Files (*)"],
+      "history": 10
+    },
+    {
+      "kind": "text",
+      "name": "tags",
+      "label": "Tags",
+      "description": "Comma-separated tags every concept from this node carries.",
+      "role": "INTERNAL",
+      "datatype": "string",
+      "persisted": true,
+      "default": "",
+      "placeholder": "project, meeting-notes"
+    },
+    {
+      "kind": "text",
+      "name": "namespace",
+      "label": "Namespace",
+      "description": "The folder concepts are filed under when a source's own path says nothing.",
+      "role": "INTERNAL",
+      "datatype": "string",
+      "persisted": true,
+      "default": "",
+      "placeholder": "team/notes"
+    },
+    {
+      "kind": "display",
+      "name": "status",
+      "label": "Status",
+      "description": "How much of the batch the graph took.",
+      "role": "DISPLAY",
+      "datatype": "str",
+      "persisted": false,
+      "default": "—"
+    }
+  ],
+  "structure": {"dynamic": false, "keys": [], "facts": [], "shape_doc": null},
+  "examples": [],
+  "native_kernel": "brocart.okf_ingest",
+  "state": {"api": 2}
+}

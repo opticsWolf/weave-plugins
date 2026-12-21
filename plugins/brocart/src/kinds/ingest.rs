@@ -1,0 +1,274 @@
+// Copyright (c) 2026 opticsWolf
+// SPDX-License-Identifier: AGPL-3.0-only
+
+//! `brocart.okf_ingest`: the Knowledge Ingest node moved out of Silk.
+
+use std::path::Path;
+
+use serde_json::{json, Map, Value as Json};
+use weave_node::prelude::*;
+use weave_node::{Inputs, Outputs};
+
+use super::common;
+use crate::graphs::{self, GraphOptions};
+
+const DECLARATION: &str = include_str!("../../declarations/brocart.okf_ingest.json");
+const PATH_SUFFIXES: [&str; 6] = ["md", "markdown", "pdf", "bib", "txt", "text"];
+const NO_GRAPH: &str = "No knowledge graph connected: wire a brocart.knowledge_graph handle into \
+                        'knowledge_graph', or name a database in 'db_path'.";
+
+#[derive(Default)]
+pub struct OkfIngestNode {
+    graph: Option<GraphOptions>,
+    sources: Json,
+    tags: String,
+    namespace: String,
+    ingested_count: i64,
+    job_report: Json,
+    knowledge_graph: Json,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Source {
+    File(String),
+    Text { text: String, title: String, tags: Vec<String> },
+    Missing { path: String, why: String },
+}
+
+impl Source {
+    fn would(&self) -> Json {
+        match self {
+            Source::File(path) => json!({"kind": "file", "path": path, "ok": true, "would": "import"}),
+            Source::Text { text, title, tags } => json!({
+                "kind": "text",
+                "title": title,
+                "chars": text.chars().count(),
+                "tags": tags,
+                "ok": true,
+                "would": "ingest",
+            }),
+            Source::Missing { path, why } => {
+                json!({"kind": "missing", "path": path, "ok": false, "why": why, "would": "refuse"})
+            }
+        }
+    }
+}
+
+fn sources_of(value: &Json) -> Result<Vec<Source>, String> {
+    match value {
+        Json::Null => Ok(Vec::new()),
+        Json::String(text) => Ok(one_text(text)),
+        Json::Object(map) => Ok(vec![from_map(map)?]),
+        Json::Array(items) => {
+            let mut sources = Vec::with_capacity(items.len());
+            for (index, item) in items.iter().enumerate() {
+                match item {
+                    Json::String(text) => sources.extend(one_text(text)),
+                    Json::Object(map) => sources.push(from_map(map)?),
+                    other => {
+                        return Err(format!("sources[{index}] needs a path, text or a map, got {other}"))
+                    }
+                }
+            }
+            Ok(sources)
+        }
+        other => Err(format!("'sources' needs a list of paths or text, got {other}")),
+    }
+}
+
+fn one_text(text: &str) -> Vec<Source> {
+    if text.trim().is_empty() {
+        return Vec::new();
+    }
+    let trimmed = text.trim();
+    let expanded = graphs::expand_home(trimmed);
+    let path = Path::new(&expanded);
+    if path.is_file() {
+        return vec![Source::File(trimmed.to_string())];
+    }
+    if looks_like_a_path(trimmed) {
+        return vec![Source::Missing {
+            path: trimmed.to_string(),
+            why: format!("{} is not a file", path.display()),
+        }];
+    }
+    vec![Source::Text { text: trimmed.to_string(), title: title_of(trimmed), tags: Vec::new() }]
+}
+
+fn looks_like_a_path(text: &str) -> bool {
+    let text = text.trim();
+    if text.lines().count() > 1 {
+        return false;
+    }
+    if text.contains('/') || text.contains('\\') {
+        return true;
+    }
+    let suffix = Path::new(text).extension().and_then(|ext| ext.to_str()).unwrap_or_default();
+    PATH_SUFFIXES.iter().any(|known| known.eq_ignore_ascii_case(suffix))
+}
+
+fn from_map(map: &Map<String, Json>) -> Result<Source, String> {
+    if let Some(path) = map.get("path").and_then(Json::as_str).map(str::trim).filter(|path| !path.is_empty())
+    {
+        return one_text(path).into_iter().next().ok_or_else(|| "a source map's 'path' is empty".to_string());
+    }
+    let text = ["text", "content", "value"]
+        .iter()
+        .find_map(|field| map.get(*field).and_then(Json::as_str))
+        .map(str::trim)
+        .filter(|text| !text.is_empty())
+        .ok_or_else(|| "a source map needs 'path', or 'text' to remember".to_string())?;
+    let title = map
+        .get("title")
+        .and_then(Json::as_str)
+        .map(str::trim)
+        .filter(|title| !title.is_empty())
+        .map(str::to_string)
+        .unwrap_or_else(|| title_of(text));
+    Ok(Source::Text { text: text.to_string(), title, tags: strings_of(map.get("tags")) })
+}
+
+fn title_of(text: &str) -> String {
+    let first = text.lines().map(str::trim).find(|line| !line.is_empty()).unwrap_or_default();
+    let short: String = first.chars().take(80).collect();
+    if short.trim().is_empty() {
+        "Untitled".to_string()
+    } else {
+        short
+    }
+}
+
+fn split_list(text: &str) -> Vec<String> {
+    text.split(',').map(str::trim).filter(|part| !part.is_empty()).map(str::to_string).collect()
+}
+
+fn strings_of(value: Option<&Json>) -> Vec<String> {
+    match value {
+        Some(Json::Array(items)) => items
+            .iter()
+            .filter_map(Json::as_str)
+            .map(str::trim)
+            .filter(|text| !text.is_empty())
+            .map(str::to_string)
+            .collect(),
+        Some(Json::String(text)) => split_list(text),
+        _ => Vec::new(),
+    }
+}
+
+impl Compute for OkfIngestNode {
+    fn compute(&mut self, ctx: &mut Ctx) -> Result<(), String> {
+        let Some(options) = self.graph.clone() else {
+            common::display_status(ctx, NO_GRAPH);
+            self.ingested_count = 0;
+            self.job_report = json!({"mode": "dry_run", "sources": [], "note": NO_GRAPH});
+            self.knowledge_graph = Json::Null;
+            return Ok(());
+        };
+        let db = options.db_path.clone();
+        let tags = split_list(&self.tags);
+        let namespace = self.namespace.trim().to_string();
+        let sources = sources_of(&self.sources)?;
+        let manager = graphs::manager();
+        let mut rows = Vec::with_capacity(sources.len());
+        let mut ingested = 0i64;
+        for source in &sources {
+            let (op, params) = match source {
+                Source::File(path) => {
+                    let mut params = Map::new();
+                    params.insert("file_path".into(), json!(path));
+                    ("import_file", params)
+                }
+                Source::Text { text, title, tags: own } => {
+                    let mut all = tags.clone();
+                    for tag in own {
+                        if !all.contains(tag) {
+                            all.push(tag.clone());
+                        }
+                    }
+                    let mut params = Map::new();
+                    params.insert("kind".into(), json!("thoughts"));
+                    params.insert("thoughts".into(), json!(text));
+                    params.insert("title".into(), json!(title));
+                    params.insert(
+                        "topic".into(),
+                        json!(if namespace.is_empty() { "inbox" } else { namespace.as_str() }),
+                    );
+                    params.insert("tags".into(), json!(all));
+                    ("ingest", params)
+                }
+                Source::Missing { .. } => {
+                    rows.push(source.would());
+                    continue;
+                }
+            };
+            let mut row = source.would();
+            if let Some(object) = row.as_object_mut() {
+                object.insert("op".into(), json!(op));
+                match manager.call_op(options.clone(), op, &params, false) {
+                    Ok(answer) => {
+                        object.insert("ok".into(), json!(true));
+                        object.insert("answer".into(), answer);
+                        ingested += 1;
+                    }
+                    Err(error) => {
+                        object.insert("ok".into(), json!(false));
+                        object.insert("error".into(), json!(error));
+                    }
+                }
+            }
+            rows.push(row);
+        }
+        let refused = rows.iter().filter(|row| row["ok"] != json!(true)).count();
+        let total = sources.len();
+        self.ingested_count = ingested;
+        self.job_report = json!({
+            "mode": "live",
+            "db_path": db,
+            "namespace": namespace,
+            "tags": tags,
+            "ingested": ingested,
+            "refused": refused,
+            "sources": rows,
+        });
+        self.knowledge_graph = json!({"db_path": db});
+        let status = if total == 0 {
+            format!("nothing to ingest · {db}")
+        } else {
+            format!("{ingested} of {total} ingested · {refused} refused · {db}")
+        };
+        common::display_status(ctx, status);
+        Ok(())
+    }
+}
+
+impl Node for OkfIngestNode {
+    const KIND: &'static str = "brocart.okf_ingest";
+    const STATE_API: u32 = 2;
+
+    fn declaration() -> Json {
+        common::declaration(DECLARATION)
+    }
+
+    fn read(inputs: &Inputs) -> Result<Self, String> {
+        Ok(OkfIngestNode {
+            graph: common::graph_options(inputs)?,
+            sources: common::port_json(inputs, "sources"),
+            tags: common::text_control(inputs, "tags", "")?,
+            namespace: common::text_control(inputs, "namespace", "")?,
+            ingested_count: 0,
+            job_report: json!({}),
+            knowledge_graph: Json::Null,
+        })
+    }
+
+    fn write(self, outputs: &mut Outputs) {
+        outputs.set("ingested_count", self.ingested_count);
+        outputs.set("job_report", self.job_report);
+        outputs.set("knowledge_graph", self.knowledge_graph);
+    }
+
+    fn migrate(from_api: u32, state: &str) -> Result<String, String> {
+        weave_node::no_migration(Self::KIND, Self::STATE_API, from_api, state)
+    }
+}

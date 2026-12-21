@@ -1,0 +1,263 @@
+//! Standalone HTTP host and `brocart.*` RPC tests: routes, loopback guard,
+//! discovery, graph lifecycle, ingest/search/read/import/re-embed through the
+//! stub embroider host, and the embedding seam.
+
+mod harness;
+
+use harness::{Host, StubEmbroider};
+use serde_json::{json, Value as Json};
+
+fn db_path(dir: &tempfile::TempDir) -> String {
+    dir.path().join("graph.db").to_string_lossy().into_owned()
+}
+
+#[test]
+fn standalone_health_discovery_loopback_guard_and_clean_shutdown() {
+    let mut host = Host::start(&["--listen", "127.0.0.1:0", "--idle-exit", "0"]);
+
+    let health = host.get("/health").json();
+    assert_eq!(health["ok"], true, "{health}");
+    assert_eq!(health["engine"], "brocart", "{health}");
+    assert_eq!(health["crate_version"], "0.1.0", "{health}");
+    assert_eq!(health["okfgraph_version"], "0.21.1", "{health}");
+    assert_eq!(health["exposed"], false, "{health}");
+    assert_eq!(health["graphs"], json!([]), "{health}");
+
+    let record = host.discovery().expect("brocart discovery record");
+    assert_eq!(record["pid"], host.pid, "{record}");
+    assert_eq!(record["url"], host.url, "{record}");
+    assert_eq!(record["version"], "0.1.0", "{record}");
+    assert_eq!(record["engine_version"], "0.21.1", "{record}");
+
+    let graphs = host.get("/graphs").json();
+    assert_eq!(graphs["graphs"], json!([]), "{graphs}");
+
+    // DNS rebinding: a non-loopback Host is refused.
+    let answer = harness::http_request(&host.address(), "attacker.example", "GET", "/health", None)
+        .expect("GET as attacker");
+    assert_eq!(answer.status, 421, "{}", answer.body);
+    assert_eq!(answer.json()["error"]["type"], "host_refused");
+
+    let rpc = host.rpc("brocart.ping", json!({}));
+    assert_eq!(rpc["pong"], true, "{rpc}");
+
+    let unknown = host.rpc_answer("brocart.nope", json!({}));
+    assert_eq!(unknown["error"]["code"], -32601, "{unknown}");
+
+    let status = host.shutdown().expect("clean shutdown");
+    assert_eq!(status.code(), Some(0));
+    assert!(!host.discovery_path().exists(), "discovery is removed on a clean exit");
+}
+
+#[test]
+fn graph_lifecycle_ingest_search_views_and_reembed_use_stub_embroider() {
+    let stub = StubEmbroider::start();
+    let mut host = Host::start_with_embroider(&["--listen", "127.0.0.1:0", "--idle-exit", "0"], &stub);
+    let dir = tempfile::tempdir().expect("tempdir");
+    let db = db_path(&dir);
+
+    let handle = host.post(
+        "/graphs/ensure",
+        &json!({
+            "db_path": db,
+            "model_id": "google/embeddinggemma-2",
+            "embedding_dim": 512,
+        })
+        .to_string(),
+    );
+    assert_eq!(handle.status, 200, "{}", handle.body);
+    let handle = handle.json();
+    assert_eq!(handle["db_path"], Json::String(db.clone()), "{handle}");
+    assert!(handle["url"].as_str().unwrap().starts_with("http://127.0.0.1:"), "{handle}");
+    assert_eq!(handle["model_id"], "google/embeddinggemma-2", "{handle}");
+    assert_eq!(handle["embedding_dim"], 512, "{handle}");
+    assert_eq!(handle["lane"], "B", "{handle}");
+    assert_eq!(stub.admin_loads(), 1, "one /admin/load for the scoped view");
+    assert_eq!(stub.loaded(), Some(("google/embeddinggemma-2".to_string(), 512)));
+
+    let graphs = host.rpc("brocart.graphs", json!({}));
+    assert_eq!(graphs.as_array().map(Vec::len), Some(1), "{graphs}");
+
+    let health = host.get("/health").json();
+    assert_eq!(health["graphs"].as_array().map(Vec::len), Some(1), "{health}");
+
+    // Ingest raw text as a thought concept.
+    let ingest = host.rpc(
+        "brocart.ingest",
+        json!({
+            "db_path": db,
+            "kind": "thoughts",
+            "thoughts": "The blue whale is the largest animal on Earth and lives in the ocean.",
+            "title": "Blue Whale",
+            "topic": "animals",
+            "tags": "sea,whale",
+        }),
+    );
+    let concept_id = ingest["concept_id"].as_str().expect("concept_id").to_string();
+    assert!(concept_id.starts_with("thoughts/animals/"), "{ingest}");
+    assert!(ingest["chunk_count"].as_i64().unwrap_or(0) >= 1, "{ingest}");
+    assert!(stub.embed_requests() >= 1, "ingest embedded through embroider");
+
+    // Second graph at the same model and width shares the cached view.
+    let dir2 = tempfile::tempdir().expect("tempdir2");
+    let db2 = db_path(&dir2);
+    let handle2 = host.post("/graphs/ensure", &json!({"db_path": db2}).to_string()).json();
+    assert_eq!(handle2["db_path"], Json::String(db2.clone()), "{handle2}");
+    assert_eq!(stub.admin_loads(), 1, "the scoped view endpoint is cached");
+
+    // Search chunks by vector through the graph owner.
+    let search = host.rpc(
+        "brocart.search",
+        json!({
+            "db_path": db,
+            "query": "blue whale largest animal ocean",
+            "target": "chunks",
+            "rank": "none",
+            "limit": 5,
+        }),
+    );
+    let hits = search.as_array().expect("search hits");
+    assert!(!hits.is_empty(), "search returned hits: {search}");
+    let hit_text = hits.iter().map(|hit| hit.to_string()).collect::<Vec<_>>().join(" ");
+    assert!(hit_text.to_lowercase().contains("blue whale"), "{search}");
+
+    // Concept and chunk views.
+    let concept =
+        host.rpc("brocart.read", json!({"db_path": db, "concept_id": concept_id, "include": "body"}));
+    assert_eq!(concept["title"], "Blue Whale", "{concept}");
+
+    let chunks =
+        host.rpc("brocart.read", json!({"db_path": db, "concept_id": concept_id, "include": "chunks"}));
+    let chunk_rows = chunks.as_array().expect("chunk rows");
+    assert!(!chunk_rows.is_empty(), "{chunks}");
+    assert!(chunk_rows[0]["chunk_text"].as_str().is_some(), "{chunks}");
+
+    let listed = host.rpc("brocart.op", json!({"db_path": db, "op": "list_directory", "params": {}}));
+    assert!(listed.as_array().is_some(), "{listed}");
+
+    let pin = host.rpc("brocart.pin_info", json!({"db_path": db}));
+    assert!(pin.is_object(), "{pin}");
+
+    // Re-embed dry run reports what would be rewritten.
+    let reembed = host.rpc("brocart.reembed", json!({"db_path": db, "dry_run": true, "images": "strict"}));
+    assert_eq!(reembed["dry_run"], true, "{reembed}");
+    assert!(reembed["concepts"].as_i64().unwrap_or(0) >= 1, "{reembed}");
+    assert!(reembed["chunks"].as_i64().unwrap_or(0) >= 1, "{reembed}");
+
+    let status = host.rpc("brocart.status", json!({"db_path": db}));
+    assert_eq!(status["ok"], true, "{status}");
+    assert_eq!(status["graph"]["db_path"], Json::String(db.clone()), "{status}");
+    assert!(status["health"]["contract"].as_str().unwrap_or("").starts_with("okf-ops/"), "{status}");
+
+    let closed = host.rpc("brocart.close", json!({"db_path": db}));
+    assert_eq!(closed["closed"], Json::String(db.clone()), "{closed}");
+    let graphs = host.rpc("brocart.graphs", json!({}));
+    assert_eq!(graphs.as_array().map(Vec::len), Some(1), "the second graph is still open: {graphs}");
+
+    let status = host.shutdown().expect("clean shutdown");
+    assert_eq!(status.code(), Some(0));
+}
+
+#[test]
+fn file_import_and_traverse_work_through_rpc() {
+    let stub = StubEmbroider::start();
+    let mut host = Host::start_with_embroider(&["--listen", "127.0.0.1:0", "--idle-exit", "0"], &stub);
+    let dir = tempfile::tempdir().expect("tempdir");
+    let db = db_path(&dir);
+    host.post("/graphs/ensure", &json!({"db_path": db}).to_string());
+
+    let source = dir.path().join("note.md");
+    std::fs::write(
+        &source,
+        "---\ntitle: Tidal Pools\ndescription: Small pools left by the tide\n---\n\n# Tidal Pools\n\nTidal pools hold starfish and sea anemones.\n",
+    )
+    .expect("write markdown");
+
+    let imported = host.rpc("brocart.import", json!({"db_path": db, "file_path": source.to_string_lossy()}));
+    let concept_id = imported["concept_id"].as_str().expect("imported concept_id").to_string();
+    assert!(!concept_id.is_empty(), "{imported}");
+
+    let concept = host.rpc("brocart.read", json!({"db_path": db, "concept_id": concept_id}));
+    assert_eq!(concept["title"], "Tidal Pools", "{concept}");
+
+    let traversed = host.rpc("brocart.traverse", json!({"db_path": db, "start_id": concept_id, "depth": 1}));
+    assert!(traversed.is_array(), "{traversed}");
+
+    let status = host.shutdown().expect("clean shutdown");
+    assert_eq!(status.code(), Some(0));
+}
+
+#[test]
+fn unscoped_v1_endpoint_is_used_when_admin_load_is_refused() {
+    let stub = StubEmbroider::start_with("google/embeddinggemma-2", 512, true);
+    let mut host = Host::start_with_embroider(&["--listen", "127.0.0.1:0", "--idle-exit", "0"], &stub);
+    let dir = tempfile::tempdir().expect("tempdir");
+    let db = db_path(&dir);
+
+    let handle = host.post("/graphs/ensure", &json!({"db_path": db}).to_string());
+    assert_eq!(handle.status, 200, "{}", handle.body);
+    assert!(stub.admin_loads() >= 1, "admin/load was attempted");
+    assert!(stub.models_requests() >= 1, "unscoped /v1/models was probed as the fallback");
+
+    let ingest = host.rpc(
+        "brocart.ingest",
+        json!({
+            "db_path": db,
+            "kind": "thoughts",
+            "thoughts": "A lighthouse warns ships away from the rocks.",
+            "topic": "sea",
+        }),
+    );
+    assert!(ingest["concept_id"].as_str().is_some(), "{ingest}");
+    assert!(stub.embed_requests() >= 1);
+
+    let status = host.shutdown().expect("clean shutdown");
+    assert_eq!(status.code(), Some(0));
+}
+
+#[test]
+fn mismatched_embroider_view_is_refused_with_a_clear_message() {
+    let stub = StubEmbroider::start_with("other/model", 512, true);
+    let mut host = Host::start_with_embroider(&["--listen", "127.0.0.1:0", "--idle-exit", "0"], &stub);
+    let dir = tempfile::tempdir().expect("tempdir");
+    let db = db_path(&dir);
+
+    let answer = host.post(
+        "/graphs/ensure",
+        &json!({"db_path": db, "model_id": "google/embeddinggemma-2", "embedding_dim": 512}).to_string(),
+    );
+    assert_eq!(answer.status, 400, "{}", answer.body);
+    let error = answer.json()["error"].as_str().expect("error text").to_string();
+    assert!(error.contains("embroider"), "{error}");
+    assert!(error.contains("google/embeddinggemma-2"), "{error}");
+
+    let status = host.shutdown().expect("clean shutdown");
+    assert_eq!(status.code(), Some(0));
+}
+
+#[test]
+fn malformed_requests_and_bad_params_are_refused() {
+    let stub = StubEmbroider::start();
+    let mut host = Host::start_with_embroider(&["--listen", "127.0.0.1:0", "--idle-exit", "0"], &stub);
+    let dir = tempfile::tempdir().expect("tempdir");
+    let db = db_path(&dir);
+
+    let answer = host.post("/graphs/ensure", &json!({}).to_string());
+    assert_eq!(answer.status, 400, "{}", answer.body);
+
+    let answer = host.post("/rpc", "not json");
+    assert_eq!(answer.status, 400, "{}", answer.body);
+
+    let answer = host.post("/rpc", &json!({"id": 1, "params": {}}).to_string());
+    let body = answer.json();
+    assert_eq!(body["error"]["code"], -32600, "{body}");
+
+    let answer = host.rpc_answer("brocart.ensure", json!({}));
+    assert_eq!(answer["error"]["code"], -32602, "{answer}");
+
+    let answer = host.rpc_answer("brocart.search", json!({"db_path": db, "query": "x", "target": "bogus"}));
+    assert!(answer.get("error").is_some(), "{answer}");
+
+    let status = host.shutdown().expect("clean shutdown");
+    assert_eq!(status.code(), Some(0));
+}

@@ -1,0 +1,97 @@
+{
+  "format": "weave-declaration-2",
+  "kind": "brocart.chunks",
+  "module": "brocart-plugin",
+  "language": "rust",
+  "provider": "process",
+  "meta": {
+    "name": "Knowledge Chunks",
+    "class": "Brocart",
+    "subclass": "Knowledge",
+    "summary": "Read the stored text chunks of one concept in a Brocart graph.",
+    "description": "The chunk view: reads a concept with include=chunks and returns the chunk rows with their text, block type and positions.",
+    "tags": ["brocart", "knowledge", "okfgraph", "chunks", "view"],
+    "aliases": ["chunks", "chunk_view", "concept_chunks"],
+    "icon": "list",
+    "title": "Knowledge Chunks",
+    "version": 1,
+    "supersedes": []
+  },
+  "execution": "threaded",
+  "resident": false,
+  "effects": {
+    "reads": ["fs"],
+    "writes": [],
+    "destructive": false,
+    "net": true,
+    "gpu": false,
+    "deterministic": true,
+    "cost": "cheap"
+  },
+  "capabilities": ["fs", "net", "threads"],
+  "ports": {
+    "inputs": [
+      {
+        "name": "knowledge_graph",
+        "type": "okf_graph",
+        "required": false,
+        "fallback": null,
+        "shape_hint": "the handle a Knowledge Graph node outputs",
+        "streams": false,
+        "description": "The graph to read; empty means the db_path control is the graph."
+      },
+      {
+        "name": "concept_id",
+        "type": "string",
+        "required": true,
+        "fallback": null,
+        "shape_hint": "a concept id",
+        "streams": false,
+        "description": "The concept whose chunks to read."
+      }
+    ],
+    "outputs": [
+      {
+        "name": "chunks",
+        "type": "list",
+        "streams": false,
+        "description": "The concept's chunk rows."
+      },
+      {
+        "name": "count",
+        "type": "int",
+        "streams": false,
+        "description": "How many chunks the concept has."
+      }
+    ]
+  },
+  "controls": [
+    {
+      "kind": "path",
+      "name": "db_path",
+      "label": "Database",
+      "description": "The graph to read when no graph handle is wired.",
+      "role": "BIDIRECTIONAL",
+      "datatype": "filepath",
+      "persisted": true,
+      "default": "",
+      "mode": "save_file",
+      "filters": ["Knowledge DB (*.db)", "All Files (*)"],
+      "history": 10
+    },
+    {
+      "kind": "display",
+      "name": "status",
+      "label": "Status",
+      "description": "How many chunks the concept has.",
+      "role": "DISPLAY",
+      "datatype": "str",
+      "persisted": false,
+      "default": "—"
+    }
+  ],
+  "structure": {"dynamic": false, "keys": [], "facts": [], "shape_doc": null},
+  "examples": [],
+  "native_kernel": "brocart.chunks",
+  "state": {"api": 2}
+}

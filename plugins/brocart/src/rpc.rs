@@ -1,0 +1,176 @@
+// Copyright (c) 2026 opticsWolf
+// SPDX-License-Identifier: AGPL-3.0-only
+
+//! The `brocart.*` RPC method table shared by service mode and the standalone
+//! HTTP host (§10.2, §10.8). One table, two transports.
+
+use serde_json::{json, Map, Value as Json};
+
+use crate::graphs::{self, GraphOptions};
+
+/// JSON-RPC style error object.
+pub fn error(code: i64, message: impl Into<String>, data: Option<Json>) -> Json {
+    let mut value = json!({"code": code, "message": message.into()});
+    if let Some(data) = data {
+        value["data"] = data;
+    }
+    value
+}
+
+fn bad_params(message: impl Into<String>) -> Json {
+    error(-32602, message, None)
+}
+
+fn failed(message: impl Into<String>) -> Json {
+    error(-32000, message, None)
+}
+
+/// Handle one `brocart.*` method.
+pub fn handle(method: &str, params: &Json) -> Result<Json, Json> {
+    match method {
+        "brocart.graphs" => Ok(Json::Array(graphs::manager().list().iter().map(|h| h.to_value()).collect())),
+        "brocart.ensure" => {
+            let options = options_from(params, true)?;
+            let handle = graphs::manager().ensure(options, true).map_err(failed)?;
+            Ok(handle.to_value())
+        }
+        "brocart.status" => status(params),
+        "brocart.close" => {
+            let db = db_path(params)?;
+            graphs::manager().shutdown_graph(&db).map_err(failed)?;
+            Ok(json!({"ok": true, "closed": db}))
+        }
+        "brocart.op" => {
+            let (options, rest) = split_params(params)?;
+            let op = rest
+                .get("op")
+                .and_then(Json::as_str)
+                .ok_or_else(|| bad_params("brocart.op needs 'op'"))?
+                .to_string();
+            let op_params = match rest.get("params") {
+                Some(Json::Object(map)) => map.clone(),
+                None | Some(Json::Null) => Map::new(),
+                Some(_) => return Err(bad_params("brocart.op 'params' must be an object")),
+            };
+            graphs::manager().call_op(options, &op, &op_params, false).map_err(failed)
+        }
+        "brocart.search" => call("search", params),
+        "brocart.ingest" => call("ingest", params),
+        "brocart.import" => {
+            let (options, mut rest) = split_params(params)?;
+            let op = if rest.contains_key("paths") {
+                "import_files"
+            } else {
+                if !rest.contains_key("file_path") {
+                    if let Some(path) = rest.remove("path") {
+                        rest.insert("file_path".into(), path);
+                    }
+                }
+                "import_file"
+            };
+            graphs::manager().call_op(options, op, &rest, false).map_err(failed)
+        }
+        "brocart.read" => call("read", params),
+        "brocart.traverse" => call("traverse", params),
+        "brocart.reembed" => call("reembed", params),
+        "brocart.pin_info" => call("pin_info", params),
+        "brocart.ping" => Ok(json!({"pong": true, "engine": "brocart"})),
+        other => Err(error(-32601, format!("unknown brocart RPC method '{other}'"), None)),
+    }
+}
+
+fn call(op: &str, params: &Json) -> Result<Json, Json> {
+    let (options, rest) = split_params(params)?;
+    graphs::manager().call_op(options, op, &rest, false).map_err(failed)
+}
+
+fn status(params: &Json) -> Result<Json, Json> {
+    let db = params.get("db_path").and_then(Json::as_str).map(str::trim).filter(|s| !s.is_empty());
+    let Some(_db) = db else {
+        return Ok(json!({
+            "ok": true,
+            "engine": "brocart",
+            "graphs": graphs::manager().list().iter().map(|h| h.to_value()).collect::<Vec<_>>(),
+        }));
+    };
+    let options = options_from(params, false)?;
+    let handle = graphs::manager().ensure(options, false).map_err(failed)?;
+    let health = graphs::health(&handle).map_err(failed)?;
+    Ok(json!({"ok": true, "engine": "brocart", "graph": handle.to_value(), "health": health}))
+}
+
+fn options_from(params: &Json, require_db: bool) -> Result<GraphOptions, Json> {
+    let db = db_path(params)?;
+    if db.is_empty() && require_db {
+        return Err(bad_params("missing 'db_path'"));
+    }
+    let mut options = GraphOptions::new(db);
+    if let Some(root) = params.get("bundle_root").and_then(Json::as_str).filter(|s| !s.trim().is_empty()) {
+        options = options.bundle_root(Some(root.trim().to_string()));
+    }
+    if let Some(model) = params.get("model_id").and_then(Json::as_str).filter(|s| !s.trim().is_empty()) {
+        options = options.model_id(model.trim());
+    }
+    if let Some(dim) = params.get("embedding_dim").and_then(dim_of) {
+        options = options.embedding_dim(dim);
+    }
+    Ok(options)
+}
+
+fn db_path(params: &Json) -> Result<String, Json> {
+    match params.get("db_path") {
+        None | Some(Json::Null) => Ok(String::new()),
+        Some(Json::String(text)) => Ok(text.trim().to_string()),
+        Some(other) => Err(bad_params(format!("'db_path' must be text, got {other}"))),
+    }
+}
+
+fn dim_of(value: &Json) -> Option<i64> {
+    value.as_i64().or_else(|| value.as_str().and_then(|text| text.trim().parse().ok()))
+}
+
+/// The graph options plus the remaining op params (control keys removed).
+fn split_params(params: &Json) -> Result<(GraphOptions, Map<String, Json>), Json> {
+    let Some(object) = params.as_object() else {
+        return Err(bad_params("params must be a JSON object"));
+    };
+    let options = options_from(params, true)?;
+    let mut rest = object.clone();
+    for key in ["db_path", "bundle_root", "model_id", "embedding_dim"] {
+        rest.remove(key);
+    }
+    Ok((options, rest))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn unknown_methods_and_bad_params_are_structured_errors() {
+        let err = handle("brocart.nope", &json!({})).unwrap_err();
+        assert_eq!(err["code"], -32601);
+        let err = handle("brocart.ensure", &json!({})).unwrap_err();
+        assert_eq!(err["code"], -32602);
+        let err = handle("brocart.search", &json!([])).unwrap_err();
+        assert_eq!(err["code"], -32602);
+    }
+
+    #[test]
+    fn split_params_takes_graph_controls_out_of_op_params() {
+        let (options, rest) = split_params(&json!({
+            "db_path": "g.db",
+            "model_id": "a/b",
+            "embedding_dim": 256,
+            "query": "hello",
+            "limit": 3
+        }))
+        .unwrap();
+        assert_eq!(options.db_path, "g.db");
+        assert_eq!(options.model_id, "a/b");
+        assert_eq!(options.embedding_dim, 256);
+        assert_eq!(rest.get("query"), Some(&json!("hello")));
+        assert_eq!(rest.get("limit"), Some(&json!(3)));
+        assert!(!rest.contains_key("db_path"));
+    }
+}

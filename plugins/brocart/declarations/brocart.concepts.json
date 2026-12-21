@@ -1,0 +1,112 @@
+{
+  "format": "weave-declaration-2",
+  "kind": "brocart.concepts",
+  "module": "brocart-plugin",
+  "language": "rust",
+  "provider": "process",
+  "meta": {
+    "name": "Knowledge Concepts",
+    "class": "Brocart",
+    "subclass": "Knowledge",
+    "summary": "Read one concept or list the concepts in a folder of a Brocart graph.",
+    "description": "The concept view: with a concept_id it returns that concept through get_by_id; with no concept_id it lists the concepts under directory_id (empty for the graph root) through list_directory.",
+    "tags": ["brocart", "knowledge", "okfgraph", "concept", "view"],
+    "aliases": ["concepts", "concept_view", "list_concepts"],
+    "icon": "file-text",
+    "title": "Knowledge Concepts",
+    "version": 1,
+    "supersedes": []
+  },
+  "execution": "threaded",
+  "resident": false,
+  "effects": {
+    "reads": ["fs"],
+    "writes": [],
+    "destructive": false,
+    "net": true,
+    "gpu": false,
+    "deterministic": true,
+    "cost": "cheap"
+  },
+  "capabilities": ["fs", "net", "threads"],
+  "ports": {
+    "inputs": [
+      {
+        "name": "knowledge_graph",
+        "type": "okf_graph",
+        "required": false,
+        "fallback": null,
+        "shape_hint": "the handle a Knowledge Graph node outputs",
+        "streams": false,
+        "description": "The graph to read; empty means the db_path control is the graph."
+      },
+      {
+        "name": "concept_id",
+        "type": "string",
+        "required": false,
+        "fallback": null,
+        "shape_hint": "a concept id; empty lists a directory",
+        "streams": false,
+        "description": "The concept to read; leave empty to list directory_id instead."
+      },
+      {
+        "name": "directory_id",
+        "type": "string",
+        "required": false,
+        "fallback": null,
+        "shape_hint": "a directory concept id; empty is the graph root",
+        "streams": false,
+        "description": "The folder to list when concept_id is empty."
+      }
+    ],
+    "outputs": [
+      {
+        "name": "concept",
+        "type": "dict",
+        "streams": false,
+        "description": "The concept read by get_by_id, or null when listing."
+      },
+      {
+        "name": "concepts",
+        "type": "list",
+        "streams": false,
+        "description": "The directory entries when listing, or an empty list."
+      },
+      {
+        "name": "count",
+        "type": "int",
+        "streams": false,
+        "description": "How many concepts came back (1 for a single concept, else the list length)."
+      }
+    ]
+  },
+  "controls": [
+    {
+      "kind": "path",
+      "name": "db_path",
+      "label": "Database",
+      "description": "The graph to read when no graph handle is wired.",
+      "role": "BIDIRECTIONAL",
+      "datatype": "filepath",
+      "persisted": true,
+      "default": "",
+      "mode": "save_file",
+      "filters": ["Knowledge DB (*.db)", "All Files (*)"],
+      "history": 10
+    },
+    {
+      "kind": "display",
+      "name": "status",
+      "label": "Status",
+      "description": "What the view read.",
+      "role": "DISPLAY",
+      "datatype": "str",
+      "persisted": false,
+      "default": "—"
+    }
+  ],
+  "structure": {"dynamic": false, "keys": [], "facts": [], "shape_doc": null},
+  "examples": [],
+  "native_kernel": "brocart.concepts",
+  "state": {"api": 2}
+}

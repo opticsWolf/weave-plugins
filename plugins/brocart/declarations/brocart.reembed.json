@@ -1,0 +1,128 @@
+{
+  "format": "weave-declaration-2",
+  "kind": "brocart.reembed",
+  "module": "brocart-plugin",
+  "language": "rust",
+  "provider": "process",
+  "meta": {
+    "name": "Knowledge Re-embed",
+    "class": "Brocart",
+    "subclass": "Knowledge",
+    "summary": "Re-embed every concept and chunk of one Brocart graph through embroider.",
+    "description": "Runs OKFgraph's reembed op on the graph through its brocart server, with optional dry_run and an images policy (strict, reembed or demote). A long re-embed detaches when the host offers a live channel.",
+    "tags": ["brocart", "knowledge", "okfgraph", "reembed", "embeddings"],
+    "aliases": ["reembed", "re_embed", "reindex_vectors"],
+    "icon": "refresh-cw",
+    "title": "Knowledge Re-embed",
+    "version": 1,
+    "supersedes": []
+  },
+  "execution": "threaded",
+  "resident": false,
+  "effects": {
+    "reads": ["fs"],
+    "writes": ["fs"],
+    "destructive": false,
+    "net": true,
+    "gpu": false,
+    "deterministic": false,
+    "cost": "expensive"
+  },
+  "capabilities": ["fs", "net", "threads"],
+  "ports": {
+    "inputs": [
+      {
+        "name": "knowledge_graph",
+        "type": "okf_graph",
+        "required": false,
+        "fallback": null,
+        "shape_hint": "the handle a Knowledge Graph node outputs",
+        "streams": false,
+        "description": "The graph to re-embed; empty means the db_path control is the graph."
+      },
+      {
+        "name": "exec_in",
+        "type": "exec",
+        "required": false,
+        "fallback": null,
+        "shape_hint": "a trigger",
+        "streams": false,
+        "description": "Wire a trigger here to run the re-embed."
+      }
+    ],
+    "outputs": [
+      {
+        "name": "report",
+        "type": "dict",
+        "streams": false,
+        "description": "OKFgraph's reembed report (dry_run, counts, model and images policy)."
+      },
+      {
+        "name": "concepts",
+        "type": "int",
+        "streams": false,
+        "description": "How many concepts were re-embedded (or would be, on a dry run)."
+      },
+      {
+        "name": "chunks",
+        "type": "int",
+        "streams": false,
+        "description": "How many chunks were re-embedded (or would be, on a dry run)."
+      }
+    ]
+  },
+  "controls": [
+    {
+      "kind": "path",
+      "name": "db_path",
+      "label": "Database",
+      "description": "The graph to re-embed when no graph handle is wired.",
+      "role": "BIDIRECTIONAL",
+      "datatype": "filepath",
+      "persisted": true,
+      "default": "",
+      "mode": "save_file",
+      "filters": ["Knowledge DB (*.db)", "All Files (*)"],
+      "history": 10
+    },
+    {
+      "kind": "bool",
+      "name": "dry_run",
+      "label": "Dry run",
+      "description": "Count what would be re-embedded without writing vectors.",
+      "role": "INTERNAL",
+      "datatype": "bool",
+      "persisted": true,
+      "default": false
+    },
+    {
+      "kind": "choice",
+      "name": "images",
+      "label": "Images",
+      "description": "How image assets are treated during the re-embed.",
+      "role": "INTERNAL",
+      "datatype": "string",
+      "persisted": true,
+      "default": "strict",
+      "options": [
+        {"value": "strict", "label": "Strict", "doc": "Refuse when stored vision vectors cannot answer to the new text model."},
+        {"value": "reembed", "label": "Re-embed images", "doc": "Re-encode image vectors with the vision lane."},
+        {"value": "demote", "label": "Demote to captions", "doc": "Re-encode images from their captions instead of vision vectors."}
+      ]
+    },
+    {
+      "kind": "display",
+      "name": "status",
+      "label": "Status",
+      "description": "What the re-embed did.",
+      "role": "DISPLAY",
+      "datatype": "str",
+      "persisted": false,
+      "default": "—"
+    }
+  ],
+  "structure": {"dynamic": false, "keys": [], "facts": [], "shape_doc": null},
+  "examples": [],
+  "native_kernel": "brocart.reembed",
+  "state": {"api": 2}
+}
