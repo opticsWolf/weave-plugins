@@ -86,7 +86,7 @@ the published asset URL and SHA-256:
 {
   "id": "opticswolf/craie",
   "version": "0.2.0",
-  "weave": ">=0.2,<0.3",
+  "weave": ">=0.3,<0.4",
   "contracts": { "weave-node": "2.0" },
   "platforms": {
     "windows-x86_64": {
