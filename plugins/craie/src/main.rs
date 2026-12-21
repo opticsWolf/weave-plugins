@@ -9,7 +9,12 @@ use std::process::ExitCode;
 use plugin_common::Mode;
 
 fn main() -> ExitCode {
-    match plugin_common::parse_craie(std::env::args().skip(1)) {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.len() == 1 && (args[0] == "-V" || args[0] == "--version") {
+        println!("craie {}", env!("CARGO_PKG_VERSION"));
+        return ExitCode::SUCCESS;
+    }
+    match plugin_common::parse_craie(args) {
         Ok(Mode::WeaveNode) => plugin_common::not_implemented("craie", "--weave-node"),
         Ok(Mode::Serve { root }) => {
             plugin_common::not_implemented("craie", &format!("serve --root {}", root.display()))
