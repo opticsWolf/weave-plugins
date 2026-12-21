@@ -571,11 +571,12 @@ impl FromRequest<Arc<App>> for ModelRef {
 
 async fn embeddings(State(app): State<Arc<App>>, model: ModelRef) -> Result<Json<Value>, ApiError> {
     let body = model.body();
+    let encoding = encoding_format_of(body)?;
     let texts = texts_of(body.get("input"))?;
     let task = task_of(body);
     let dimensions = dimensions_of(body);
     let view = model.view(&app, Need::Text, dimensions).await?;
-    embeddings_of(view, texts, task, dimensions).await
+    embeddings_of(view, texts, task, dimensions, encoding).await
 }
 
 async fn embeddings_of(
@@ -583,6 +584,7 @@ async fn embeddings_of(
     texts: Vec<String>,
     task: String,
     dimensions: Option<u64>,
+    encoding: EncodingFormat,
 ) -> Result<Json<Value>, ApiError> {
     check_dimensions(&view, dimensions)?;
     let model_id = view.model_id().to_string();
@@ -597,6 +599,12 @@ async fn embeddings_of(
                 let used: usize = texts.iter().map(|text| embedder.count_tokens(text).unwrap_or(0)).sum();
                 Ok((vectors, used))
             }
+            #[cfg(test)]
+            Session::StubEmbed => {
+                let vectors = texts.iter().map(|text| vec![text.len() as f32, 0.5, -1.0, 2.0]).collect();
+                let used: usize = texts.iter().map(|text| text.chars().count()).sum();
+                Ok((vectors, used))
+            }
             _ => Err(ApiError::Internal("model is not an embedder".to_string())),
         }
     })
@@ -605,17 +613,22 @@ async fn embeddings_of(
     // client that is waiting for it.
     view.touch();
     let vectors = vectors.into_iter().map(|vector| view.project(vector)).collect::<Vec<_>>();
-    Ok(Json(embedding_list(&model_id, &vectors, used)))
+    Ok(Json(embedding_list(&model_id, &vectors, used, encoding)))
 }
 
 async fn image_embeddings(State(app): State<Arc<App>>, model: ModelRef) -> Result<Json<Value>, ApiError> {
     let body = model.body();
+    let encoding = encoding_format_of(body)?;
     let images = images_of(body.get("image").or_else(|| body.get("input")))?;
     let view = model.view(&app, Need::Image, None).await?;
-    embed_images(view, images).await
+    embed_images(view, images, encoding).await
 }
 
-async fn embed_images(view: Arc<View>, images: Vec<Vec<u8>>) -> Result<Json<Value>, ApiError> {
+async fn embed_images(
+    view: Arc<View>,
+    images: Vec<Vec<u8>>,
+    encoding: EncodingFormat,
+) -> Result<Json<Value>, ApiError> {
     let model_id = view.model_id().to_string();
     let prepared = {
         let model_id = model_id.clone();
@@ -642,24 +655,58 @@ async fn embed_images(view: Arc<View>, images: Vec<Vec<u8>>) -> Result<Json<Valu
                 .map(|(rgb, height, width)| encoder.encode_image(rgb, *height, *width))
                 .collect::<Result<Vec<_>, _>>()
                 .map_err(|err| ApiError::Internal(format!("{err:#}"))),
+            #[cfg(test)]
+            Session::StubVision => Ok(prepared
+                .iter()
+                .map(|(rgb, height, width)| vec![*height as f32, *width as f32, rgb.len() as f32])
+                .collect()),
             _ => Err(ApiError::Internal("model is not a vision encoder".to_string())),
         }
     })
     .await?;
     view.touch();
     let vectors = vectors.into_iter().map(|vector| view.project(vector)).collect::<Vec<_>>();
-    Ok(Json(embedding_list(&model_id, &vectors, 0)))
+    Ok(Json(embedding_list(&model_id, &vectors, 0, encoding)))
 }
 
-fn embedding_list(model_id: &str, vectors: &[Vec<f32>], used: usize) -> Value {
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum EncodingFormat {
+    Float,
+    Base64,
+}
+
+fn encoding_format_of(body: &Value) -> Result<EncodingFormat, ApiError> {
+    match body.get("encoding_format") {
+        None => Ok(EncodingFormat::Float),
+        Some(Value::String(format)) if format == "float" => Ok(EncodingFormat::Float),
+        Some(Value::String(format)) if format == "base64" => Ok(EncodingFormat::Base64),
+        Some(other) => {
+            Err(ApiError::BadRequest(format!("encoding_format must be \"float\" or \"base64\", not {other}")))
+        }
+    }
+}
+
+fn embedding_list(model_id: &str, vectors: &[Vec<f32>], used: usize, encoding: EncodingFormat) -> Value {
     let data: Vec<Value> = vectors
         .iter()
         .enumerate()
         .map(|(index, vector)| {
+            let embedding = match encoding {
+                EncodingFormat::Float => {
+                    json!(vector.iter().map(|x| f64::from(*x)).collect::<Vec<f64>>())
+                }
+                EncodingFormat::Base64 => {
+                    let mut bytes = Vec::with_capacity(vector.len() * 4);
+                    for value in vector {
+                        bytes.extend_from_slice(&value.to_le_bytes());
+                    }
+                    json!(base64::engine::general_purpose::STANDARD.encode(bytes))
+                }
+            };
             json!({
                 "object": "embedding",
                 "index": index,
-                "embedding": vector.iter().map(|x| f64::from(*x)).collect::<Vec<f64>>(),
+                "embedding": embedding,
             })
         })
         .collect();
@@ -1105,10 +1152,31 @@ mod tests {
         }
 
         async fn start_device(token: Option<&str>, device: embroider::DeviceReq) -> TestHost {
-            let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0)).await.expect("bind");
-            let address = listener.local_addr().expect("the bound address");
             let host = host(device);
             let (pool, _opens) = crate::models::stub_pool(host.clone());
+            TestHost::serve(host, pool, token).await
+        }
+
+        /// A host whose stub embed/vision sessions return small deterministic
+        /// vectors, for route tests that inspect encoded embedding payloads.
+        async fn start_embedding() -> TestHost {
+            let host = host(embroider::DeviceReq::Cpu);
+            let pool = Pool::with_opener(
+                host.clone(),
+                Arc::new(|spec: &crate::models::OpenSpec| {
+                    Ok(match spec.row.kind.as_str() {
+                        "embed" => Session::StubEmbed,
+                        "vision" => Session::StubVision,
+                        _ => Session::Stub,
+                    })
+                }),
+            );
+            TestHost::serve(host, pool, None).await
+        }
+
+        async fn serve(host: Host, pool: Pool, token: Option<&str>) -> TestHost {
+            let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0)).await.expect("bind");
+            let address = listener.local_addr().expect("the bound address");
             let (shutdown, mut stop) = tokio::sync::watch::channel(false);
             let app = Arc::new(App {
                 pool: Arc::new(pool),
@@ -1730,6 +1798,103 @@ mod tests {
         // `dimensions` on an ad-hoc request is a width too, refused the same way.
         let ad_hoc = host.post("/v1/embeddings", r#"{"input": "hello", "dimensions": 16}"#).await;
         assert_eq!(ad_hoc.status, 400, "{}", ad_hoc.body);
+    }
+
+    fn tiny_png() -> Vec<u8> {
+        let image = image::RgbImage::from_pixel(16, 16, image::Rgb([255, 0, 0]));
+        let mut bytes = std::io::Cursor::new(Vec::new());
+        image.write_to(&mut bytes, image::ImageFormat::Png).expect("cannot encode PNG");
+        bytes.into_inner()
+    }
+
+    fn float_vector(value: &Value) -> Vec<f32> {
+        value
+            .as_array()
+            .expect("embedding must be a float array")
+            .iter()
+            .map(|x| x.as_f64().expect("number") as f32)
+            .collect()
+    }
+
+    fn base64_vector(value: &Value) -> Vec<f32> {
+        let encoded = value.as_str().expect("embedding must be a base64 string");
+        let bytes = base64::engine::general_purpose::STANDARD.decode(encoded).expect("standard base64");
+        assert_eq!(bytes.len() % 4, 0, "base64 embedding must be whole f32 words");
+        bytes.as_chunks::<4>().0.iter().map(|chunk| f32::from_le_bytes(*chunk)).collect()
+    }
+
+    #[tokio::test]
+    async fn text_embeddings_answer_float_by_default_and_base64_on_request() {
+        let host = TestHost::start_embedding().await;
+        let default = host
+            .post("/v1/embeddings", &json!({"input": ["alpha", "beta"], "model": EMBED}).to_string())
+            .await;
+        assert_eq!(default.status, 200, "{}", default.body);
+        let default = default.json();
+        let rows = default["data"].as_array().expect("data[]");
+        assert_eq!(rows.len(), 2);
+        let expected: Vec<Vec<f32>> = rows.iter().map(|row| float_vector(&row["embedding"])).collect();
+        assert_eq!(expected[0], vec![5.0, 0.5, -1.0, 2.0], "stub vector: {default}");
+
+        let explicit = host
+            .post(
+                "/v1/embeddings",
+                &json!({"input": ["alpha", "beta"], "model": EMBED, "encoding_format": "float"}).to_string(),
+            )
+            .await;
+        assert_eq!(explicit.status, 200, "{}", explicit.body);
+        assert_eq!(explicit.json()["data"], default["data"]);
+
+        let encoded = host
+            .post(
+                "/v1/embeddings",
+                &json!({"input": ["alpha", "beta"], "model": EMBED, "encoding_format": "base64"}).to_string(),
+            )
+            .await;
+        assert_eq!(encoded.status, 200, "{}", encoded.body);
+        let encoded = encoded.json();
+        let encoded_rows = encoded["data"].as_array().expect("data[]");
+        assert_eq!(encoded_rows.len(), expected.len());
+        for (row, expected) in encoded_rows.iter().zip(&expected) {
+            assert_eq!(&base64_vector(&row["embedding"]), expected);
+            assert!(row["embedding"].is_string(), "{encoded}");
+        }
+
+        let refused = host
+            .post(
+                "/v1/embeddings",
+                &json!({"input": "alpha", "model": EMBED, "encoding_format": "int8"}).to_string(),
+            )
+            .await;
+        assert_eq!(refused.status, 400, "{}", refused.body);
+        assert!(
+            refused.json()["error"].as_str().unwrap_or_default().contains("encoding_format"),
+            "{}",
+            refused.body
+        );
+    }
+
+    #[tokio::test]
+    async fn image_embeddings_answer_float_by_default_and_base64_on_request() {
+        let host = TestHost::start_embedding().await;
+        let image = base64::engine::general_purpose::STANDARD.encode(tiny_png());
+
+        let default_body = json!({"image": image, "model": VISION}).to_string();
+        let default = host.post("/v1/images/embeddings", &default_body).await;
+        assert_eq!(default.status, 200, "{}", default.body);
+        let default = default.json();
+        let expected = float_vector(&default["data"][0]["embedding"]);
+
+        let encoded_body = json!({"image": image, "model": VISION, "encoding_format": "base64"}).to_string();
+        let encoded = host.post("/v1/images/embeddings", &encoded_body).await;
+        assert_eq!(encoded.status, 200, "{}", encoded.body);
+        let encoded = encoded.json();
+        assert!(encoded["data"][0]["embedding"].is_string(), "{encoded}");
+        assert_eq!(base64_vector(&encoded["data"][0]["embedding"]), expected);
+
+        let refused_body = json!({"image": image, "model": VISION, "encoding_format": "hex"}).to_string();
+        let refused = host.post("/v1/images/embeddings", &refused_body).await;
+        assert_eq!(refused.status, 400, "{}", refused.body);
     }
 
     #[tokio::test]
