@@ -45,7 +45,7 @@ bobine = "0.13"
 # HTTP embedding/rerank/vision selection over embroider's wire and links no
 # ONNX Runtime (`ort`). Pinned to the OKFgraph http-embed branch until it lands
 # in a release; see plugins/brocart/src/embedding.rs.
-okfgraph = { git = "https://github.com/opticsWolf/OKFgraph", rev = "f398297ccb27903beee40fd2b9876bebe5e8edb4", default-features = false, features = ["server", "http-embed"] }
+okfgraph = { git = "https://github.com/opticsWolf/OKFgraph", rev = "bee798e5432dff990bb15a4cfb334e804a154512", default-features = false, features = ["server", "http-embed"] }
 
 # Plugin HTTP hosts (embroider, bobine and Brocart), model identity and wire types.
 axum = { version = "0.8", default-features = false, features = ["http1", "tokio", "json", "query"] }

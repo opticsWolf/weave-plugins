@@ -4528,7 +4528,7 @@ dependencies = [
 [[package]]
 name = "okfgraph"
 version = "0.21.1"
-source = "git+https://github.com/opticsWolf/OKFgraph?rev=f398297ccb27903beee40fd2b9876bebe5e8edb4#f398297ccb27903beee40fd2b9876bebe5e8edb4"
+source = "git+https://github.com/opticsWolf/OKFgraph?rev=bee798e5432dff990bb15a4cfb334e804a154512#bee798e5432dff990bb15a4cfb334e804a154512"
 dependencies = [
  "axum",
  "base64 0.22.1",
