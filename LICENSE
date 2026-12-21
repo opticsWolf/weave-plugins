@@ -1,0 +1,12 @@
+Weave's first-party plugin sets are licensed under the GNU Affero General
+Public License, version 3 only.
+
+  Full text: LICENSES/AGPL-3.0-only.txt
+  (https://www.gnu.org/licenses/agpl-3.0.txt)
+
+SPDX-License-Identifier: AGPL-3.0-only
+
+Each plugin binary and crate carries its own `license = "AGPL-3.0-only"`
+metadata. Third-party crates linked by the plugins keep their own licences
+(MIT, Apache-2.0 and others), which `cargo deny` checks against the allow-list
+in `deny.toml`.

@@ -1,0 +1,86 @@
+# cargo-deny for the weave-plugins workspace.
+#
+#   cargo deny check
+#
+# The plugins are AGPL-3.0-only. Their dependency boundary is D11: ONNX
+# Runtime (`ort`) is allowed only as a dependency of the `embroider` and
+# `bobine` crates, which the `embroider-plugin` and `bobine-plugin` crates
+# wrap. Craie links no ONNX Runtime and no Python bindings (coderadar is built
+# with default-features = false and only `watcher`).
+
+[graph]
+# Check every feature of every workspace member so the graph is the union of
+# CI's per-plugin builds.
+all-features = true
+
+[advisories]
+version = 2
+# A yanked crate can disappear from the index at any time; a lockfile that
+# names one is not reproducible.
+yanked = "deny"
+
+[licenses]
+version = 2
+confidence-threshold = 0.9
+allow = [
+  "AGPL-3.0-only",
+  "Apache-2.0",
+  "Apache-2.0 WITH LLVM-exception",
+  "BSD-2-Clause",
+  "BSD-3-Clause",
+  "BSL-1.0",
+  "CC0-1.0",
+  "ISC",
+  "MIT",
+  "MPL-2.0",
+  "Unicode-3.0",
+  "Unlicense",
+  "Zlib",
+]
+
+# Per-crate additions, kept out of the global allow-list so that no other crate
+# can quietly inherit them.
+#
+# CDLA-Permissive-2.0 is Mozilla's root-store data licence, which covers the
+# certificate bundle rather than code: rustls reads it through webpki-roots.
+[[licenses.exceptions]]
+crate = "webpki-roots"
+allow = ["CDLA-Permissive-2.0"]
+
+[[licenses.exceptions]]
+crate = "webpki-root-certs"
+allow = ["CDLA-Permissive-2.0"]
+
+# rav1e's fuzzing-only dependency appears in the graph with all features on;
+# same NCSA exception as Weave's and Silk's deny.toml.
+[[licenses.exceptions]]
+crate = "libfuzzer-sys"
+allow = ["NCSA"]
+
+[bans]
+multiple-versions = "warn"
+wildcards = "warn"
+allow-wildcard-paths = true
+deny = [
+  # D11: ONNX Runtime is allowed only under the two crates that link it.
+  # `wrappers` names crates allowed a direct dependency on `ort`, so any
+  # other crate (Craie included) that tries to depend on `ort` fails.
+  { crate = "ort", wrappers = ["embroider", "bobine"], reason = "ONNX Runtime is allowed only in embroider-plugin and bobine-plugin (via embroider and bobine), D11" },
+  # coderadar is taken with default-features = false: no Python extension.
+  { crate = "pyo3", reason = "weave-plugins links no Python bindings" },
+  # Weave's plugin-boundary bans, kept here so the plugins cannot pull these
+  # into Weave's or Silk's process through the plugin graph.
+  { crate = "lbug", reason = "LadybugDB stays in OKFgraph's okf serve" },
+  { crate = "rusqlite", reason = "no SQLite in weave-plugins" },
+  { crate = "libsqlite3-sys", reason = "no SQLite in weave-plugins" },
+  { crate = "libsql", reason = "no libsql/SQLite in weave-plugins" },
+]
+
+[sources]
+# Anything outside crates.io and the allow-list below is a supply-chain
+# decision, not a pull request.
+unknown-registry = "deny"
+unknown-git = "deny"
+# weave-node is pinned by rev to opticsWolf/Weave until a Weave 0.3.0 tag
+# exists with weave-node 1.4 (see the TODO in Cargo.toml).
+allow-git = ["https://github.com/opticsWolf/Weave"]
