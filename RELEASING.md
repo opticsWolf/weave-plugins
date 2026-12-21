@@ -45,7 +45,16 @@ component `path`; the source manifest uses the extension-less `bin/<binary>`.
 
 Embroider's archive also carries the ONNX Runtime shared library it loads
 dynamically on that platform; GPU execution-provider variants are separate
-archive variants, never separate plugins. The bobine archive ships no ONNX
+archive variants, never separate plugins. The pinned runtime is ONNX Runtime
+1.28.0, the version `ort =2.0.0-rc.13` expects, from the official
+`microsoft/onnxruntime` CPU release assets (the version and each asset's
+SHA-256 are pinned in `.github/workflows/release.yml`). The library is placed
+next to the binary in `bin/` (`onnxruntime.dll` with
+`onnxruntime_providers_shared.dll` on Windows,
+`libonnxruntime.so.1.28.0` with `libonnxruntime_providers_shared.so` on Linux,
+`libonnxruntime.1.28.0.dylib` on macOS), and its `LICENSE` and
+`ThirdPartyNotices.txt` ship as `LICENSES/onnxruntime-LICENSE.txt` and
+`LICENSES/onnxruntime-ThirdPartyNotices.txt`. The bobine archive ships no ONNX
 Runtime of its own: it requires `opticswolf/embroider` and loads the library
 from embroider's install directory (`ORT_DYLIB_PATH`).
 
@@ -98,8 +107,45 @@ by Weave's `plugins.ensure` and by the release consistency check (M8): every
 `requires` must resolve to a compatible catalog entry, and every `calls`
 contract must be served by a version in range.
 
-`.github/workflows/release.yml` is a stub triggered by `craie-v*`,
-`embroider-v*` and `bobine-v*` tags. It builds the matching package on
-Windows, Linux and macOS and uploads staged workflow artifacts; creating the
-GitHub release, hashing archives and editing Weave's `packaging/plugins.json`
-remain manual until the release script is filled in.
+## Automated release workflow
+
+`.github/workflows/release.yml` runs on pushes of `craie-v*`, `embroider-v*`
+and `bobine-v*` tags, and can be dispatched manually with a `tag` input to
+rebuild an existing tag without moving it:
+
+```sh
+gh workflow run release.yml --ref main -f tag=embroider-v0.1.0
+gh workflow run release.yml --ref main -f tag=embroider-v0.1.0 -f dry_run=true
+```
+
+A dispatch uses the workflow file from the ref it is dispatched on (`main`)
+and checks the source out at the tag. `dry_run` (default `false`) skips only
+the final GitHub release step; the build, archive, smoke test, hashes and
+printed catalog entry still run.
+
+The workflow:
+
+1. Resolves the plugin, binary, manifest and semver version from the tag and
+   checks the manifest declares the same version.
+2. Builds the plugin on `windows-latest`, `ubuntu-latest` and `macos-latest`,
+   stages the archive layout above (rewriting the Windows manifest path to
+   `bin/<binary>.exe`, and adding embroider's pinned ONNX Runtime library and
+   licenses), and creates `<tag>-windows-x86_64.zip`,
+   `<tag>-linux-x86_64.tar.gz` and `<tag>-macos-aarch64.tar.gz`.
+3. Smoke-tests each unpacked archive: runs `<binary> --version`; for
+   embroider it also starts `--listen 127.0.0.1:0`, reads the startup JSON
+   line, checks `GET /health` reports the bundled ORT library path
+   (`ort_dylib` exists and matches `bin/<library>`), and shuts the host down
+   through `POST /admin/shutdown`. Bobine's smoke test is `--version` (it
+   loads embroider's ORT at runtime).
+4. In a final job with `permissions: contents: write`, computes the lowercase
+   SHA-256 of every archive, writes `<archive>.sha256` files and a
+   `SHA256SUMS`, prints the matching `packaging/plugins.json` entry into the
+   job summary, and creates or updates the GitHub release for the tag with all
+   archives and digests attached (`gh release create`, or
+   `gh release upload --clobber` when the release already exists).
+
+What stays manual: creating the tag on a green `main` commit, and copying the
+printed entry from the job summary into Weave's `packaging/plugins.json` (then
+running Weave's catalog consistency check). This repository never edits
+Weave's catalog.
