@@ -1,0 +1,349 @@
+// Copyright (c) 2026 opticsWolf
+// SPDX-License-Identifier: AGPL-3.0-only
+
+//! The `bobine.convert` node kind: one document in, Markdown and staged assets
+//! out, sharing the same warm converter pool as `/v1/convert`.
+//!
+//! Long conversions run detached when the host asks (`can_detach: true`), with
+//! progress and a Markdown preview reported through the live frames.
+
+use std::cell::RefCell;
+use std::collections::BTreeSet;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, OnceLock};
+use std::time::Duration;
+
+use bobine::ProgressHooks;
+use weave_node::prelude::*;
+use weave_node::{json, Inputs, Json};
+
+use crate::convert::ConverterPool;
+use crate::service::{DetachedContext, DetachedJob};
+
+/// The shared warm converter pool used by the node kind (the HTTP host owns
+/// the same instance through [`install_pool`]).
+static POOL: OnceLock<Arc<ConverterPool>> = OnceLock::new();
+
+/// Install the host's pool for the node kind. Ignored if one was already
+/// installed (tests and direct library use fall back to [`shared_pool`]).
+pub fn install_pool(pool: Arc<ConverterPool>) {
+    let _ = POOL.set(pool);
+}
+
+/// The process-wide converter pool, opening the default one lazily.
+pub fn shared_pool() -> Arc<ConverterPool> {
+    POOL.get_or_init(|| Arc::new(ConverterPool::new(None, Duration::from_secs(600)))).clone()
+}
+
+/// Convert a PDF, Office document, JATS/HTML or text file to Markdown with
+/// bobine, writing the Markdown and staged assets into an output folder.
+#[derive(Default, Node)]
+#[node(
+    kind = "bobine.convert",
+    class = "Bobine",
+    execution = "threaded",
+    capabilities = &["fs", "threads", "gpu"],
+    description = "Convert a document to Markdown with bobine and stage its assets beside it."
+)]
+pub struct ConvertNode {
+    #[input(
+        datatype = "filepath",
+        kind = "path",
+        mode = "file",
+        label = "Document",
+        description = "Document to convert (PDF, Office, JATS/HTML or text)."
+    )]
+    path: String,
+
+    #[input(
+        datatype = "dirpath",
+        kind = "path",
+        mode = "folder",
+        label = "Output folder",
+        description = "Folder for the Markdown and assets (empty: <document>_converted beside the document)."
+    )]
+    output_dir: String,
+
+    #[input(
+        multiline = true,
+        default = "{}",
+        label = "Settings",
+        description = "bobine ConverterConfig overrides as a JSON object."
+    )]
+    settings: String,
+
+    #[display(format = "markdown", label = "Preview")]
+    preview: String,
+
+    #[progress(label = "Progress")]
+    progress: f32,
+
+    #[output(description = "The converted Markdown text.")]
+    markdown: String,
+
+    #[output(datatype = "filepath", description = "Path of the written <stem>.md file.")]
+    md_path: String,
+
+    #[output(datatype = "dirpath", description = "Directory holding the staged image assets.")]
+    assets_dir: String,
+
+    #[output(description = "Staged image asset files and sibling data files, as a JSON list of paths.")]
+    assets: Json,
+
+    #[output(description = "Sibling data files (Excel CSV/JSON), as a JSON list of paths.")]
+    data_files: Json,
+
+    #[output(description = "Number of pages reported by the converter (0 for non-paged formats).")]
+    page_count: i64,
+
+    #[output(description = "Number of images extracted into the asset store.")]
+    image_count: i64,
+}
+
+impl Compute for ConvertNode {
+    fn compute(&mut self, ctx: &mut Ctx) -> Result<(), String> {
+        let path_text = self.path.trim().to_string();
+        if path_text.is_empty() {
+            return Err("bobine.convert: input 'path' is empty".to_string());
+        }
+        let path = PathBuf::from(&path_text);
+        let settings = parse_settings(&self.settings)?;
+        let output_dir = if self.output_dir.trim().is_empty() {
+            default_output_dir(&path)
+        } else {
+            PathBuf::from(self.output_dir.trim())
+        };
+        let pool = shared_pool();
+        let entry = pool.acquire(&settings)?;
+        ctx.progress_labeled(0.0, "starting");
+        // `ProgressHooks` takes shared callbacks while `Ctx` needs `&mut self`
+        // for progress/display: the `RefCell` hands out the one borrow the
+        // callbacks need, and is released before the final output write.
+        let ctx_cell = RefCell::new(&mut *ctx);
+        let hooks = ProgressHooks::new()
+            .with_should_continue(|| !ctx_cell.borrow().cancelled())
+            .with_on_page(|page, total| {
+                let mut ctx = ctx_cell.borrow_mut();
+                let done = if total > 0 { (page as f32 / total as f32).clamp(0.0, 1.0) } else { 0.0 };
+                let message = if total > 0 { format!("page {page}/{total}") } else { format!("page {page}") };
+                ctx.progress_labeled(done, message);
+            });
+        let result = crate::convert::convert_document(&entry, &path, &output_dir, &hooks);
+        drop(hooks);
+        let ctx = ctx_cell.into_inner();
+        let converted = match result {
+            Ok(converted) => converted,
+            Err(message) => {
+                if ctx.cancelled() {
+                    return Err("cancelled".to_string());
+                }
+                return Err(message);
+            }
+        };
+        let document = converted.document;
+        let assets = collect_assets(&document.image_dir, &document.data_files);
+        let data_files: Vec<String> =
+            document.data_files.iter().map(|path| path.to_string_lossy().into_owned()).collect();
+        self.markdown = document.md_text.clone();
+        self.md_path = document.md_path.to_string_lossy().into_owned();
+        self.assets_dir = document.image_dir.to_string_lossy().into_owned();
+        self.assets = json!(assets);
+        self.data_files = json!(data_files);
+        self.page_count = document.page_count as i64;
+        self.image_count = document.image_count as i64;
+        self.preview = self.markdown.clone();
+        self.progress = 1.0;
+        ctx.progress_labeled(1.0, "converted");
+        ctx.display("preview", self.preview.clone());
+        Ok(())
+    }
+}
+
+/// Parse the `settings` JSON text into a JSON object.
+fn parse_settings(raw: &str) -> Result<Json, String> {
+    let raw = raw.trim();
+    if raw.is_empty() {
+        return Ok(json!({}));
+    }
+    let value: Json = serde_json::from_str(raw)
+        .map_err(|err| format!("bobine.convert: settings must be a JSON object: {err}"))?;
+    match value {
+        Json::Null => Ok(json!({})),
+        Json::Object(_) => Ok(value),
+        _ => Err("bobine.convert: settings must be a JSON object".to_string()),
+    }
+}
+
+/// Where an empty `output_dir` lands: `<parent>/<stem>_converted`.
+fn default_output_dir(path: &Path) -> PathBuf {
+    let stem = path.file_stem().and_then(|stem| stem.to_str()).unwrap_or("document");
+    let parent = path.parent().filter(|parent| !parent.as_os_str().is_empty()).unwrap_or(Path::new("."));
+    parent.join(format!("{stem}_converted"))
+}
+
+/// Every file under *image_dir* plus *data_files*, sorted and deduplicated.
+fn collect_assets(image_dir: &Path, data_files: &[PathBuf]) -> Vec<String> {
+    let mut paths = BTreeSet::new();
+    collect_files(image_dir, &mut paths);
+    for path in data_files {
+        paths.insert(path.clone());
+    }
+    paths.into_iter().map(|path| path.to_string_lossy().into_owned()).collect()
+}
+
+fn collect_files(dir: &Path, out: &mut BTreeSet<PathBuf>) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let Ok(kind) = entry.file_type() else {
+            continue;
+        };
+        if kind.is_dir() {
+            collect_files(&path, out);
+        } else if kind.is_file() {
+            out.insert(path);
+        }
+    }
+}
+
+/// The detached handler for the service loop: `bobine.convert` can always run
+/// detached so the host keeps its UI live while a long document converts.
+pub fn detach(kind: &str, inputs: &Inputs, state: Option<&str>) -> Option<DetachedJob> {
+    if kind != ConvertNode::KIND {
+        return None;
+    }
+    let inputs = inputs.clone();
+    let state = state.map(str::to_string);
+    Some(Box::new(move |mut ctx: DetachedContext| {
+        let instance = ctx.instance();
+        WEAVE_NODES.compute_instance(instance, ConvertNode::KIND, &inputs, &mut ctx, state)
+    }))
+}
+
+weave_node::export!(ConvertNode);
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use weave_node::{Ctx, Host, Value};
+
+    #[derive(Default)]
+    struct RecordingHost {
+        progress: Vec<(f32, Option<String>)>,
+        displays: Vec<(String, Value)>,
+    }
+
+    impl Host for RecordingHost {
+        fn progress(&mut self, done: f32) {
+            self.progress.push((done, None));
+        }
+        fn progress_labeled(&mut self, done: f32, message: Option<&str>) {
+            self.progress.push((done, message.map(str::to_string)));
+        }
+        fn display(&mut self, name: &str, value: &Value) {
+            self.displays.push((name.to_string(), value.clone()));
+        }
+    }
+
+    fn inputs_for(path: &Path, output_dir: &str) -> Inputs {
+        Inputs::new(
+            vec![
+                ("path".to_string(), Value::Text(path.to_string_lossy().into_owned())),
+                ("output_dir".to_string(), Value::Text(output_dir.to_string())),
+            ],
+            Default::default(),
+        )
+    }
+
+    #[test]
+    fn declaration_exposes_the_kind_ports_and_controls() {
+        let decl = ConvertNode::declaration();
+        assert_eq!(decl["format"], "weave-declaration-1");
+        assert_eq!(decl["kind"], "bobine.convert");
+        assert_eq!(decl["execution"], "threaded");
+        assert_eq!(decl["capabilities"], json!(["fs", "threads", "gpu"]));
+
+        let input_names: Vec<&str> =
+            decl["inputs"].as_array().unwrap().iter().filter_map(|p| p["name"].as_str()).collect();
+        assert_eq!(input_names, ["path", "output_dir", "settings"]);
+        assert_eq!(decl["inputs"][0]["datatype"], "filepath");
+        assert_eq!(decl["inputs"][1]["datatype"], "dirpath");
+        assert_eq!(decl["inputs"][2]["datatype"], "string");
+
+        let output_names: Vec<&str> =
+            decl["outputs"].as_array().unwrap().iter().filter_map(|p| p["name"].as_str()).collect();
+        assert_eq!(
+            output_names,
+            ["markdown", "md_path", "assets_dir", "assets", "data_files", "page_count", "image_count"]
+        );
+        assert_eq!(decl["outputs"][1]["datatype"], "filepath");
+        assert_eq!(decl["outputs"][2]["datatype"], "dirpath");
+
+        let controls = decl["controls"].as_array().unwrap();
+        let by_name = |name: &str| {
+            controls.iter().find(|c| c["name"] == name).unwrap_or_else(|| panic!("no control {name}"))
+        };
+        assert_eq!(by_name("path")["kind"], "path");
+        assert_eq!(by_name("path")["role"], "BIDIRECTIONAL");
+        assert_eq!(by_name("output_dir")["mode"], "folder");
+        assert_eq!(by_name("settings")["multiline"], true);
+        assert_eq!(by_name("preview")["kind"], "display");
+        assert_eq!(by_name("preview")["format"], "markdown");
+        assert_eq!(by_name("progress")["kind"], "progress");
+    }
+
+    #[test]
+    fn converts_a_text_document_and_reports_progress_and_preview() {
+        let dir = tempfile::tempdir().unwrap();
+        let source = dir.path().join("notes.md");
+        std::fs::write(&source, "# Notes\n\nA small fixture.\n").unwrap();
+        let output = dir.path().join("out");
+        let inputs = inputs_for(&source, &output.to_string_lossy());
+
+        let mut host = RecordingHost::default();
+        let mut ctx = Ctx::new(&mut host, None);
+        let outputs = WEAVE_NODES.compute(ConvertNode::KIND, &inputs, &mut ctx).expect("compute");
+        assert_eq!(outputs.get("markdown"), Some(&Value::Text("# Notes\n\nA small fixture.\n".to_string())));
+        let md_path = match outputs.get("md_path") {
+            Some(Value::Text(path)) => PathBuf::from(path),
+            other => panic!("md_path: {other:?}"),
+        };
+        assert_eq!(md_path, output.join("notes.md"));
+        assert!(md_path.is_file(), "the markdown file is written");
+        assert_eq!(outputs.get("page_count"), Some(&Value::Int(0)));
+        assert_eq!(outputs.get("image_count"), Some(&Value::Int(0)));
+        assert_eq!(outputs.get("assets"), Some(&Value::Json(json!([]))));
+        assert_eq!(outputs.get("data_files"), Some(&Value::Json(json!([]))));
+        assert_eq!(
+            host.progress.last().map(|(done, message)| (*done, message.as_deref())),
+            Some((1.0, Some("converted")))
+        );
+        assert_eq!(host.displays.first().map(|(name, _)| name.as_str()), Some("preview"));
+    }
+
+    #[test]
+    fn an_empty_output_dir_lands_beside_the_document() {
+        let dir = tempfile::tempdir().unwrap();
+        let source = dir.path().join("report.txt");
+        std::fs::write(&source, "plain text").unwrap();
+        let inputs = inputs_for(&source, "");
+        let mut host = RecordingHost::default();
+        let mut ctx = Ctx::new(&mut host, None);
+        let outputs = WEAVE_NODES.compute(ConvertNode::KIND, &inputs, &mut ctx).expect("compute");
+        let md_path = match outputs.get("md_path") {
+            Some(Value::Text(path)) => PathBuf::from(path),
+            other => panic!("md_path: {other:?}"),
+        };
+        assert_eq!(md_path, dir.path().join("report_converted").join("report.md"));
+        assert!(md_path.is_file());
+    }
+
+    #[test]
+    fn only_bobine_convert_detaches() {
+        let inputs = Inputs::default();
+        assert!(detach("something.else", &inputs, None).is_none());
+        assert!(detach(ConvertNode::KIND, &inputs, None).is_some());
+    }
+}
