@@ -303,7 +303,7 @@ fn publish_discovery(address: &SocketAddr) -> Result<RecordGuard, String> {
     let guard = RecordGuard::new(SERVICE_NAME, std::process::id());
     let mut entry =
         ServiceRecord::new(format!("http://{address}"), std::process::id(), version::CRATE_VERSION);
-    entry.engine_version = Some(version::EMBROIDER_VERSION.to_string());
+    entry.engine_version = Some(version::BOBINE_VERSION.to_string());
     guard.publish(&entry).map_err(|err| format!("cannot publish discovery record: {err}"))?;
     Ok(guard)
 }
