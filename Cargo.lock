@@ -543,6 +543,7 @@ dependencies = [
  "bobine",
  "futures",
  "libc",
+ "plugin-common",
  "serde_json",
  "tempfile",
  "tokio",

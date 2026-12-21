@@ -79,16 +79,25 @@ relies on ort's own API-version check when the first session loads the library.
 ## Discovery file
 
 After the HTTP listener is bound (in both modes), the host atomically writes
-`<state_dir>/weave-plugins/bobine.json`:
+`<state_dir>/bobine.json` through `plugin-common`'s shared discovery helper
+(the same convention as embroider):
 
 ```json
-{"url":"http://127.0.0.1:52341","pid":12345,"version":"0.1.0"}
+{
+  "url": "http://127.0.0.1:52341",
+  "pid": 12345,
+  "version": "0.1.0",
+  "engine_version": "0.17.1",
+  "ort_version": null,
+  "started_at": 1766300000
+}
 ```
 
-`<state_dir>` is `WEAVE_STATE_DIR` when set, else `~/.weave`. The record is
-removed on a clean exit (`/admin/shutdown`, Ctrl+C/SIGTERM, parent closing
-stdin with `--token-stdin`, or the weave-node host sending `bye` / closing
-stdin).
+`<state_dir>` is `WEAVE_PLUGINS_STATE_DIR` when set, else the platform state
+directory (`dirs::state_dir()`, falling back to `dirs::data_local_dir()` and
+then the temp directory) with `weave-plugins` appended. The record is removed
+on a clean exit (`/admin/shutdown`, Ctrl+C/SIGTERM, parent closing stdin with
+`--token-stdin`, or the weave-node host sending `bye` / closing stdin).
 
 ## Node kind: `bobine.convert`
 
@@ -123,7 +132,7 @@ cargo test -p bobine-plugin --test live -- --ignored --nocapture
 ```
 
 Offline tests start the real binary on port `0` with a dummy `ORT_DYLIB_PATH`
-and an isolated `WEAVE_STATE_DIR`, cover the HTTP wire, admin guard, ORT
-lookup, discovery lifecycle, the weave-node handshake/describe/bye/EOF and
+and an isolated `WEAVE_PLUGINS_STATE_DIR`, cover the HTTP wire, admin guard,
+ORT lookup, discovery lifecycle, the weave-node handshake/describe/bye/EOF and
 sync + detached `bobine.convert` computes. Tests that open ONNX sessions are
 `#[ignore]`d.

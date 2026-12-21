@@ -19,6 +19,7 @@ library = []
 check-wasm = []
 
 [dependencies]
+plugin-common.workspace = true
 weave-node.workspace = true
 bobine.workspace = true
 axum = { version = "0.8", default-features = false, features = ["http1", "tokio", "json"] }

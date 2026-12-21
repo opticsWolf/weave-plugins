@@ -82,7 +82,7 @@ impl Host {
         let temp = tempfile::tempdir().expect("tempdir");
         let mut state_dir = temp.path().join("state");
         for (key, value) in env {
-            if *key == "WEAVE_STATE_DIR" {
+            if *key == "WEAVE_PLUGINS_STATE_DIR" {
                 state_dir = PathBuf::from(value);
             }
         }
@@ -92,7 +92,7 @@ impl Host {
         command
             .args(args)
             .env("RUST_BACKTRACE", "1")
-            .env("WEAVE_STATE_DIR", &state_dir)
+            .env("WEAVE_PLUGINS_STATE_DIR", &state_dir)
             .env("ORT_DYLIB_PATH", &dummy_ort)
             .env_remove("BOBINE_PLUGIN_TOKEN")
             .env_remove("SILK_ONNX_TOKEN")
@@ -248,7 +248,7 @@ impl Host {
 
     /// Where the discovery record is published.
     pub fn discovery_path(&self) -> PathBuf {
-        self.state_dir.join("weave-plugins").join("bobine.json")
+        self.state_dir.join("bobine.json")
     }
 
     /// The published discovery record, when present and parseable.

@@ -34,7 +34,7 @@ impl Service {
         let mut child = Command::new(env!("CARGO_BIN_EXE_bobine-plugin"))
             .arg("--weave-node")
             .env("RUST_BACKTRACE", "1")
-            .env("WEAVE_STATE_DIR", &state_dir)
+            .env("WEAVE_PLUGINS_STATE_DIR", &state_dir)
             .env("ORT_DYLIB_PATH", &dummy_ort)
             .env_remove("BOBINE_PLUGIN_TOKEN")
             .env_remove("SILK_ONNX_TOKEN")
@@ -93,7 +93,7 @@ impl Service {
     }
 
     fn discovery_path(&self) -> PathBuf {
-        self.state_dir.join("weave-plugins").join("bobine.json")
+        self.state_dir.join("bobine.json")
     }
 
     fn discovery(&self) -> Json {
