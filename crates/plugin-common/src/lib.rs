@@ -20,6 +20,9 @@ use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
+pub mod discovery;
+pub mod ort;
+
 /// How a plugin binary was asked to run.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Mode {
