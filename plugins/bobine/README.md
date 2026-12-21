@@ -8,9 +8,9 @@ staged assets) as a Weave plugin set. It runs in two modes:
   `POST /v1/convert`, `POST /admin/shutdown`). Silk's converter client only
   needs a binary/address swap: the CLI accepts `--listen`, `--idle 0`,
   `--device`, `--cache-dir`, `--models-dir` and `--token-stdin`.
-- **weave-node 1.4 service** — `bobine-plugin --weave-node` is the service
+- **weave-node 2.0 service** — `bobine-plugin --weave-node` is the service
   component declared in `weave-plugin.toml`. It binds its own loopback HTTP
-  port (serving the same wire) and speaks the framed weave-node 1.4 protocol on
+  port (serving the same wire) and speaks the framed weave-node 2.0 protocol on
   stdin/stdout. Standard output carries only protocol frames; logs go to
   stderr.
 
@@ -49,7 +49,7 @@ is served as asked but warns on stderr and in `/health` (`exposed: true`).
 | `--cache-dir <DIR>` | hub default | Hugging Face hub cache (alias `--models-dir`) |
 | `--idle <SECS>` | `600` | close an idle converter after this long; `0` keeps converters until exit |
 | `--token-stdin` | off | read the admin bearer token from one line on stdin (standalone only; EOF on stdin also stops the host) |
-| `-h, --help` / `-V, --version` | — | usage / `bobine-plugin 0.1.0 (bobine 0.13.0, embroider 0.17.1)` |
+| `-h, --help` / `-V, --version` | — | usage / `bobine-plugin 0.2.0 (bobine 0.13.0, embroider 0.17.1)` |
 
 Without `--token-stdin` the admin token is read from `BOBINE_PLUGIN_TOKEN`,
 falling back to `SILK_ONNX_TOKEN`. The token is never logged or published;
@@ -86,7 +86,7 @@ After the HTTP listener is bound (in both modes), the host atomically writes
 {
   "url": "http://127.0.0.1:52341",
   "pid": 12345,
-  "version": "0.1.0",
+  "version": "0.2.0",
   "engine_version": "0.17.1",
   "ort_version": null,
   "started_at": 1766300000
@@ -101,7 +101,7 @@ on a clean exit (`/admin/shutdown`, Ctrl+C/SIGTERM, parent closing stdin with
 
 ## Node kind: `bobine.convert`
 
-`weave-plugin.toml` declares one service component (`weave-node 1.4`,
+`weave-plugin.toml` declares one service component (`weave-node 2.0`,
 `--weave-node`) exposing `bobine.convert`, with capabilities `fs`, `threads`
 and `gpu`. It shares the process-wide warm converter pool with `/v1/convert`.
 
@@ -120,7 +120,7 @@ and `gpu`. It shares the process-wide warm converter pool with `/v1/convert`.
   preview frames, and ends with `finished` outputs or an error. Cancellation is
   checked through bobine's `should_continue` gate between pages.
 
-`weave-plugin.toml` keeps `requires = ["opticswolf/embroider >=0.1, <0.2"]`.
+`weave-plugin.toml` keeps `requires = ["opticswolf/embroider >=0.2, <0.3"]`.
 
 ## Tests
 

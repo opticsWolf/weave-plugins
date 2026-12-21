@@ -13,7 +13,7 @@ crate) and the binary is `embroider`.
 
 | Mode | Started by | What it does |
 |---|---|---|
-| `embroider --weave-node` | Weave's plugin host (`mode = "service"`, `contract = "weave-node 1.4"`) | Binds `127.0.0.1:0`, serves the same HTTP wire, answers the weave-node 1.4 handshake with an empty declarations list, writes its discovery file, and exits cleanly on `bye` or closed stdin. |
+| `embroider --weave-node` | Weave's plugin host (`mode = "service"`, `contract = "weave-node 2.0"`) | Binds `127.0.0.1:0`, serves the same HTTP wire, answers the weave-node 2.0 handshake with an empty declarations list, writes its discovery file, and exits cleanly on `bye` or closed stdin. |
 | `embroider --listen <addr>` | Standalone Silk or `craie serve` | Binds `<addr>` (default `127.0.0.1:0`), prints exactly one JSON line on stdout (`{"url":"http://127.0.0.1:52341","pid":12345}`), everything else on stderr. |
 
 ```sh
@@ -92,7 +92,7 @@ and then the temp directory), overridable with `WEAVE_PLUGINS_STATE_DIR`.
 {
   "url": "http://127.0.0.1:52341",
   "pid": 12345,
-  "version": "0.1.0",
+  "version": "0.2.0",
   "engine_version": "0.17.1",
   "ort_version": null,
   "started_at": 1766300000
@@ -134,7 +134,7 @@ Same flags as `silk-onnx-serve`, plus the two plugin modes/flags:
 
 | Flag | Default | Meaning |
 |---|---|---|
-| `--weave-node` | — | Run as a weave-node 1.4 service child (stdout is the frame protocol) |
+| `--weave-node` | — | Run as a weave-node 2.0 service child (stdout is the frame protocol) |
 | `--listen` | `127.0.0.1:0` | bind address; `--host`/`--port` override its parts. A non-loopback bind prints a warning at startup |
 | `--reuse` | off | On an automatic port without `--token-stdin`, join a healthy running host: print its `{url,pid}` line and exit 0 |
 | `--model <id>` | none | a model this host serves (repeatable); the kind comes from embroider's registry |
@@ -172,7 +172,7 @@ HF_HUB_OFFLINE=1 cargo test -p embroider-plugin --test live -- --ignored --nocap
 `tests/routes.rs` and `tests/harness/mod.rs` are Silk's offline route suite
 with only the binary name adjusted (plus the discovery state directory isolated
 per spawned host). `tests/discovery.rs` covers record write/stale/reuse, and
-`tests/weave_node.rs` covers the weave-node 1.4 handshake, HTTP serving and
+`tests/weave_node.rs` covers the weave-node 2.0 handshake, HTTP serving and
 clean shutdown on `bye` and closed stdin.
 
 `tests/fixtures/` keeps the sample documents copied from OKFgraph's
