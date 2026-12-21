@@ -8,12 +8,12 @@ format = "weave-plugin 1.2"
 [plugin]
 publisher = "opticswolf"
 id = "bobine"
-version = "0.1.0"
-weave = ">=0.3, <0.4"
+version = "0.2.0"
+weave = ">=0.2, <0.3"
 name = "Bobine"
 description = "PDF and document conversion (Markdown and assets out) as a Weave plugin."
 license = "AGPL-3.0-only"
-requires = ["opticswolf/embroider >=0.1, <0.2"]
+requires = ["opticswolf/embroider >=0.2, <0.3"]
 
 # Document conversion reads the document path and writes the output folder
 # and staged assets; the ONNX converter may use GPU providers and threads.
@@ -26,7 +26,7 @@ gpu = true
 id = "bobine.service"
 provider = "process"
 path = "bin/bobine-plugin"
-contract = "weave-node 1.4"
+contract = "weave-node 2.0"
 mode = "service"
 args = ["--weave-node"]
 nodes = ["bobine.convert"]

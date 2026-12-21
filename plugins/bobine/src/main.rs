@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 //! `bobine-plugin`: bobine's document converter as a standalone HTTP host
-//! (`--listen <addr>`) and as a Weave weave-node 1.4 service child
+//! (`--listen <addr>`) and as a Weave weave-node 2.0 service child
 //! (`--weave-node`).
 //!
 //! ```text
@@ -57,7 +57,7 @@ OPTIONS:
                            on stdout as one JSON line)
     --host <HOST>          Overrides the host part of --listen
     --port <PORT>          Overrides the port part of --listen
-    --weave-node           Run as a Weave weave-node 1.4 service child: binds
+    --weave-node           Run as a Weave weave-node 2.0 service child: binds
                            its own loopback HTTP port and speaks the framed
                            protocol on stdin/stdout (nothing else on stdout)
     --device <WORD>        auto (default), cpu or cuda (the converter default

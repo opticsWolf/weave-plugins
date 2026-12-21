@@ -3,7 +3,7 @@
 
 //! Shared command-line scaffolding for the plugin binaries in this workspace.
 //!
-//! Every plugin runs either as a weave-node 1.4 service child started by
+//! Every plugin runs either as a weave-node 2.0 service child started by
 //! Weave's plugin host (`--weave-node`, passed as the component's `args` in
 //! its `weave-plugin.toml`) or as a standalone server:
 //!
@@ -27,7 +27,7 @@ pub mod ort;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Mode {
     /// Service child of Weave's plugin host (`--weave-node`), speaking
-    /// weave-node 1.4 over stdio.
+    /// weave-node 2.0 over stdio.
     WeaveNode,
     /// Craie's standalone stdio RPC server (`serve --root <repo>`).
     Serve { root: PathBuf },
