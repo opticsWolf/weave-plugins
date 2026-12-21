@@ -4,11 +4,11 @@
 # bobine-v0.1.0, ... (see RELEASING.md). Also dispatchable with a `tag`
 # input to rebuild an existing tag from the workflow on the dispatched ref;
 # `dry_run` skips only the GitHub release step. Builds the tagged plugin's
-# binary on Windows, Linux and macOS, packages the per-platform archive
+# binary on Windows, Linux and macOS, packages the per-platform zip archive
 # (embroider also ships the pinned ONNX Runtime CPU library), smoke-tests
-# the unpacked archive, then hashes every archive, prints the matching
-# packaging/plugins.json entry in the job summary and creates or updates the
-# GitHub release.
+# the unpacked zip with Weave's extraction rules, then hashes every archive,
+# prints the matching packaging/plugins.json entry in the job summary and
+# creates or updates the GitHub release.
 
 name: release
 
@@ -99,7 +99,6 @@ jobs:
           # Digests are the official microsoft/onnxruntime v1.28.0 CPU assets.
           - os: windows-latest
             platform: windows-x86_64
-            archive_ext: zip
             ort_asset: onnxruntime-win-x64-1.28.0.zip
             ort_sha256: abef733dacbe2f571547a7150b479b5cb9cc0df22f96c24983a42cadb1b4f8bc
             ort_root: onnxruntime-win-x64-1.28.0
@@ -107,7 +106,6 @@ jobs:
             ort_extra: onnxruntime_providers_shared.dll
           - os: ubuntu-latest
             platform: linux-x86_64
-            archive_ext: tar.gz
             ort_asset: onnxruntime-linux-x64-1.28.0.tgz
             ort_sha256: a3e1b79d7bb1bf09696ce675f49e4064e6c81f6202b8225624fff0e93f8d6407
             ort_root: onnxruntime-linux-x64-1.28.0
@@ -115,7 +113,6 @@ jobs:
             ort_extra: libonnxruntime_providers_shared.so
           - os: macos-latest
             platform: macos-aarch64
-            archive_ext: tar.gz
             ort_asset: onnxruntime-osx-arm64-1.28.0.tgz
             ort_sha256: 1268b359718099bde2cedb55787f182a130067bc4f31e8c88478c445b850d3d8
             ort_root: onnxruntime-osx-arm64-1.28.0
@@ -158,6 +155,9 @@ jobs:
           ext=""
           if [ "${{ matrix.platform }}" = "windows-x86_64" ]; then ext=".exe"; fi
           cp "target/release/${BINARY}${ext}" "$stage/bin/${BINARY}${ext}"
+          if [ "${{ matrix.platform }}" != "windows-x86_64" ]; then
+            chmod 755 "$stage/bin/${BINARY}${ext}"
+          fi
           cp "$MANIFEST" "$stage/weave-plugin.toml"
           if [ -n "$ext" ]; then
             sed -i "s|path = \"bin/${BINARY}\"|path = \"bin/${BINARY}${ext}\"|" "$stage/weave-plugin.toml"
@@ -205,16 +205,17 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          archive="dist/${TAG}-${{ matrix.platform }}.${{ matrix.archive_ext }}"
+          archive="dist/${TAG}-${{ matrix.platform }}.zip"
           stage="dist/${TAG}-${{ matrix.platform }}"
           rm -f "$archive"
-          if [ "${{ matrix.archive_ext }}" = "zip" ]; then
+          if [ "${{ matrix.platform }}" = "windows-x86_64" ]; then
             seven_zip() {
               if command -v 7z >/dev/null 2>&1; then 7z "$@"; else "/c/Program Files/7-Zip/7z.exe" "$@"; fi
             }
             (cd "$stage" && seven_zip a -tzip "../$(basename "$archive")" . >/dev/null)
           else
-            tar -czf "$archive" -C "$stage" weave-plugin.toml bin LICENSE LICENSES
+            # -X keeps Unix mode bits in the zip without extra attributes.
+            (cd "$stage" && zip -X -r "../$(basename "$archive")" weave-plugin.toml bin LICENSE LICENSES >/dev/null)
           fi
           ls -l "$archive"
       - name: Smoke test archive
@@ -222,17 +223,51 @@ jobs:
         run: |
           set -euo pipefail
           platform="${{ matrix.platform }}"
-          archive="dist/${TAG}-${platform}.${{ matrix.archive_ext }}"
+          archive="dist/${TAG}-${platform}.zip"
           smoke="smoke/${platform}"
           rm -rf "$smoke"
           mkdir -p "$smoke"
-          if [ "${{ matrix.archive_ext }}" = "zip" ]; then
+          py=""
+          for candidate in python3 python; do
+            if command -v "$candidate" >/dev/null 2>&1 && "$candidate" --version >/dev/null 2>&1; then
+              py="$candidate"
+              break
+            fi
+          done
+          if [ -z "$py" ]; then echo "python is required for the smoke test" >&2; exit 1; fi
+          "$py" -c '
+          import stat, sys, zipfile
+          archive, platform, binary = sys.argv[1:4]
+          with zipfile.ZipFile(archive) as zf:
+              names = zf.namelist()
+              assert names, "empty archive"
+              for info in zf.infolist():
+                  name = info.filename
+                  assert name and not name.startswith("/") and ".." not in name.split("/"), f"bad entry {name!r}"
+                  if stat.S_ISLNK(info.external_attr >> 16):
+                      raise AssertionError(f"symlink entry in archive: {name}")
+              exe = ".exe" if platform == "windows-x86_64" else ""
+              required = [
+                  "weave-plugin.toml",
+                  "LICENSE",
+                  "LICENSES/AGPL-3.0-only.txt",
+                  f"bin/{binary}{exe}",
+              ]
+              for name in required:
+                  assert name in names, f"missing {name} in archive: {names}"
+              if platform != "windows-x86_64":
+                  info = zf.getinfo(f"bin/{binary}")
+                  mode = info.external_attr >> 16
+                  assert mode & 0o111, f"bin/{binary} has no executable bits in zip: {oct(mode)}"
+                  print(f"zip stores bin/{binary} mode {oct(mode & 0o777)}")
+          ' "$archive" "$platform" "$BINARY"
+          if [ "$platform" = "windows-x86_64" ]; then
             seven_zip() {
               if command -v 7z >/dev/null 2>&1; then 7z "$@"; else "/c/Program Files/7-Zip/7z.exe" "$@"; fi
             }
             seven_zip x -y "-o$smoke" "$archive" >/dev/null
           else
-            tar -xzf "$archive" -C "$smoke"
+            unzip -q "$archive" -d "$smoke"
           fi
           test -f "$smoke/weave-plugin.toml"
           test -f "$smoke/LICENSE"
@@ -251,6 +286,15 @@ jobs:
           if [ "$platform" = "windows-x86_64" ]; then ext=".exe"; fi
           bin="$smoke/bin/${BINARY}${ext}"
           test -f "$bin"
+          if [ "$platform" != "windows-x86_64" ]; then
+            test -x "$bin" || { echo "$bin is not executable after unpacking" >&2; exit 1; }
+            if [ "$platform" = "macos-aarch64" ]; then
+              mode="$(stat -f '%Lp' "$bin")"
+            else
+              mode="$(stat -c '%a' "$bin")"
+            fi
+            echo "unpacked ${BINARY} mode: $mode"
+          fi
           version_line="$("$bin" --version)"
           echo "$version_line"
           printf '%s\n' "$version_line" | grep -Fq "$VERSION"
@@ -285,14 +329,6 @@ jobs:
               exit 1
             fi
             echo "startup: $line"
-            py=""
-            for candidate in python3 python; do
-              if command -v "$candidate" >/dev/null 2>&1 && "$candidate" --version >/dev/null 2>&1; then
-                py="$candidate"
-                break
-              fi
-            done
-            if [ -z "$py" ]; then echo "python is required for the smoke test" >&2; exit 1; fi
             url="$(printf '%s' "$line" | "$py" -c 'import json,sys; print(json.load(sys.stdin)["url"])')"
             health="$(curl -fsS "$url/health")"
             echo "$health"
@@ -331,7 +367,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: archive-${{ matrix.platform }}
-          path: dist/${{ needs.prepare.outputs.tag }}-${{ matrix.platform }}.${{ matrix.archive_ext }}
+          path: dist/${{ needs.prepare.outputs.tag }}-${{ matrix.platform }}.zip
           if-no-files-found: error
 
   publish:
@@ -358,8 +394,8 @@ jobs:
           ls -l
           archives=(
             "${TAG}-windows-x86_64.zip"
-            "${TAG}-linux-x86_64.tar.gz"
-            "${TAG}-macos-aarch64.tar.gz"
+            "${TAG}-linux-x86_64.zip"
+            "${TAG}-macos-aarch64.zip"
           )
           : > SHA256SUMS
           for archive in "${archives[@]}"; do
@@ -408,8 +444,8 @@ jobs:
           entry["platforms"] = {}
           for platform, name in [
               ("windows-x86_64", f"{tag}-windows-x86_64.zip"),
-              ("linux-x86_64", f"{tag}-linux-x86_64.tar.gz"),
-              ("macos-aarch64", f"{tag}-macos-aarch64.tar.gz"),
+              ("linux-x86_64", f"{tag}-linux-x86_64.zip"),
+              ("macos-aarch64", f"{tag}-macos-aarch64.zip"),
           ]:
               entry["platforms"][platform] = {
                   "url": f"https://github.com/{repo}/releases/download/{tag}/{name}",
@@ -436,11 +472,11 @@ jobs:
           cd dist
           assets=(
             "${TAG}-windows-x86_64.zip"
-            "${TAG}-linux-x86_64.tar.gz"
-            "${TAG}-macos-aarch64.tar.gz"
+            "${TAG}-linux-x86_64.zip"
+            "${TAG}-macos-aarch64.zip"
             "${TAG}-windows-x86_64.zip.sha256"
-            "${TAG}-linux-x86_64.tar.gz.sha256"
-            "${TAG}-macos-aarch64.tar.gz.sha256"
+            "${TAG}-linux-x86_64.zip.sha256"
+            "${TAG}-macos-aarch64.zip.sha256"
             "SHA256SUMS"
           )
           for asset in "${assets[@]}"; do test -f "$asset"; done
