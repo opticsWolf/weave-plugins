@@ -261,6 +261,11 @@ pub fn process_alive(pid: u32) -> bool {
 
 #[cfg(unix)]
 fn platform_alive(pid: u32) -> bool {
+    // A pid outside `pid_t` (or 0) is not a process; `kill(-1, 0)` would answer
+    // "permission" and falsely look alive.
+    if pid == 0 || pid > i32::MAX as u32 {
+        return false;
+    }
     // SAFETY: kill(pid, 0) only checks for existence and permission.
     let result = unsafe { libc::kill(pid as libc::pid_t, 0) };
     if result == 0 {
