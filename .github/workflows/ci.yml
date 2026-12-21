@@ -38,6 +38,7 @@ jobs:
       craie: ${{ steps.filter.outputs.craie }}
       embroider: ${{ steps.filter.outputs.embroider }}
       bobine: ${{ steps.filter.outputs.bobine }}
+      brocart: ${{ steps.filter.outputs.brocart }}
     steps:
       - uses: actions/checkout@v4
       - uses: dorny/paths-filter@v3
@@ -46,6 +47,7 @@ jobs:
           filters: |
             shared:
               - 'crates/**'
+              - '.cargo/**'
               - 'Cargo.toml'
               - 'Cargo.lock'
               - 'deny.toml'
@@ -58,6 +60,8 @@ jobs:
               - 'plugins/embroider/**'
             bobine:
               - 'plugins/bobine/**'
+            brocart:
+              - 'plugins/brocart/**'
 
   fmt:
     name: fmt
@@ -162,3 +166,35 @@ jobs:
         run: cargo clippy -p bobine-plugin --all-targets -- -D warnings
       - name: test
         run: cargo test -p bobine-plugin
+
+  brocart:
+    name: brocart (${{ matrix.os }})
+    needs: changes
+    if: ${{ needs.changes.outputs.shared == 'true' || needs.changes.outputs.brocart == 'true' || github.event_name == 'workflow_dispatch' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: . -> target
+      - name: clippy
+        run: cargo clippy -p brocart-plugin --all-targets -- -D warnings
+      - name: test
+        run: cargo test -p brocart-plugin
+      - name: no ONNX Runtime in brocart's dependency tree
+        shell: bash
+        run: |
+          tree="$(cargo tree -p brocart-plugin -e normal --prefix none)"
+          if printf '%s\n' "$tree" | grep -Eq '^ort(-sys)? v'; then
+            echo "ort reached brocart-plugin's normal dependency tree:" >&2
+            printf '%s\n' "$tree" | grep -E '^ort(-sys)? v' >&2
+            exit 1
+          fi
+          echo "brocart-plugin links no ort"

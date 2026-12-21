@@ -1,4 +1,4 @@
-# Weave's own plugin sets: Craie, embroider and bobine.
+# Weave's own plugin sets: Craie, embroider, bobine and Brocart.
 #
 # The workspace is a single dependency boundary: every crate links Weave's
 # `weave-node` SDK, while the heavy plugin-only dependencies (code-graph and
@@ -11,6 +11,7 @@ members = [
   "plugins/craie",
   "plugins/embroider",
   "plugins/bobine",
+  "plugins/brocart",
 ]
 
 [workspace.package]
@@ -39,7 +40,14 @@ coderadar = { version = "0.19", default-features = false, features = ["watcher"]
 embroider = { version = "=0.17.1", default-features = false, features = ["runtime"] }
 bobine = "0.13"
 
-# Plugin HTTP hosts (embroider and bobine), model identity and wire types.
+# Brocart is the full OKFgraph server plugin (D12, §10.8). `server` gives the
+# graph database and HTTP op plane; `http-embed` gives the typed per-graph
+# HTTP embedding/rerank/vision selection over embroider's wire and links no
+# ONNX Runtime (`ort`). Pinned to the OKFgraph http-embed branch until it lands
+# in a release; see plugins/brocart/src/embedding.rs.
+okfgraph = { git = "https://github.com/opticsWolf/OKFgraph", rev = "bee798e5432dff990bb15a4cfb334e804a154512", default-features = false, features = ["server", "http-embed"] }
+
+# Plugin HTTP hosts (embroider, bobine and Brocart), model identity and wire types.
 axum = { version = "0.8", default-features = false, features = ["http1", "tokio", "json", "query"] }
 base64 = "0.22"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }

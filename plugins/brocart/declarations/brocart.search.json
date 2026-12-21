@@ -1,0 +1,139 @@
+{
+  "format": "weave-declaration-2",
+  "kind": "brocart.search",
+  "module": "brocart-plugin",
+  "language": "rust",
+  "provider": "process",
+  "meta": {
+    "name": "Knowledge Search",
+    "class": "Brocart",
+    "subclass": "Knowledge",
+    "summary": "Search chunks, concepts or images in one Brocart knowledge graph.",
+    "description": "Calls OKFgraph's search op directly with an explicit target (chunks, concepts or images), rank arm and limit. Use Knowledge Query when you want a readable context block; use this when you want the raw hits.",
+    "tags": ["brocart", "knowledge", "okfgraph", "search"],
+    "aliases": ["search", "knowledge_search", "find"],
+    "icon": "list-search",
+    "title": "Knowledge Search",
+    "version": 1,
+    "supersedes": []
+  },
+  "execution": "threaded",
+  "resident": false,
+  "effects": {
+    "reads": ["fs"],
+    "writes": [],
+    "destructive": false,
+    "net": true,
+    "gpu": false,
+    "deterministic": true,
+    "cost": "moderate"
+  },
+  "capabilities": ["fs", "net", "threads"],
+  "ports": {
+    "inputs": [
+      {
+        "name": "knowledge_graph",
+        "type": "okf_graph",
+        "required": false,
+        "fallback": null,
+        "shape_hint": "the handle a Knowledge Graph node outputs",
+        "streams": false,
+        "description": "The graph to search; empty means the db_path control is the graph."
+      },
+      {
+        "name": "query",
+        "type": "string",
+        "required": true,
+        "fallback": null,
+        "shape_hint": "the search text",
+        "streams": false,
+        "description": "What to search for."
+      }
+    ],
+    "outputs": [
+      {
+        "name": "hits",
+        "type": "list",
+        "streams": false,
+        "description": "Search hits in the graph's order."
+      },
+      {
+        "name": "count",
+        "type": "int",
+        "streams": false,
+        "description": "How many hits came back."
+      }
+    ]
+  },
+  "controls": [
+    {
+      "kind": "path",
+      "name": "db_path",
+      "label": "Database",
+      "description": "The graph to search when no graph handle is wired.",
+      "role": "BIDIRECTIONAL",
+      "datatype": "filepath",
+      "persisted": true,
+      "default": "",
+      "mode": "save_file",
+      "filters": ["Knowledge DB (*.db)", "All Files (*)"],
+      "history": 10
+    },
+    {
+      "kind": "choice",
+      "name": "target",
+      "label": "Target",
+      "description": "What kind of row to search.",
+      "role": "INTERNAL",
+      "datatype": "string",
+      "persisted": true,
+      "default": "chunks",
+      "options": [
+        {"value": "chunks", "label": "Chunks", "doc": "Search the stored text chunks."},
+        {"value": "concepts", "label": "Concepts", "doc": "Search concepts by title and description."},
+        {"value": "images", "label": "Images", "doc": "Search image assets by caption or vision vector."}
+      ]
+    },
+    {
+      "kind": "choice",
+      "name": "rank",
+      "label": "Rank",
+      "description": "Whether the graph reranks its hits.",
+      "role": "INTERNAL",
+      "datatype": "string",
+      "persisted": true,
+      "default": "auto",
+      "options": [
+        {"value": "auto", "label": "Graph default", "doc": "Let the graph choose its fused ranker."},
+        {"value": "none", "label": "No rerank", "doc": "Return the raw vector or keyword order."}
+      ]
+    },
+    {
+      "kind": "int",
+      "name": "limit",
+      "label": "Limit",
+      "description": "How many hits to ask for.",
+      "role": "INTERNAL",
+      "datatype": "int",
+      "persisted": true,
+      "default": 8,
+      "minimum": 1,
+      "maximum": 100,
+      "step": 1
+    },
+    {
+      "kind": "display",
+      "name": "status",
+      "label": "Status",
+      "description": "How many hits the search returned.",
+      "role": "DISPLAY",
+      "datatype": "str",
+      "persisted": false,
+      "default": "—"
+    }
+  ],
+  "structure": {"dynamic": false, "keys": [], "facts": [], "shape_doc": null},
+  "examples": [],
+  "native_kernel": "brocart.search",
+  "state": {"api": 2}
+}

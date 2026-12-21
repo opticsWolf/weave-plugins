@@ -1,0 +1,165 @@
+{
+  "format": "weave-declaration-2",
+  "kind": "brocart.knowledge_graph",
+  "module": "brocart-plugin",
+  "language": "rust",
+  "provider": "process",
+  "meta": {
+    "name": "Knowledge Graph",
+    "class": "Brocart",
+    "subclass": "Knowledge",
+    "summary": "Open or serve one OKFgraph knowledge graph through Brocart and embroider.",
+    "description": "Ensures one OKFgraph knowledge graph is served by Brocart's per-graph okf serve-equivalent owner, with embeddings from embroider. Wire its knowledge output into the other Brocart nodes, or name a database directly.",
+    "tags": ["brocart", "knowledge", "okfgraph", "graph", "embeddings"],
+    "aliases": ["knowledge_graph", "okf_graph", "graph"],
+    "icon": "database",
+    "title": "Knowledge Graph",
+    "version": 1,
+    "supersedes": []
+  },
+  "execution": "threaded",
+  "resident": false,
+  "effects": {
+    "reads": ["fs"],
+    "writes": ["fs"],
+    "destructive": false,
+    "net": true,
+    "gpu": false,
+    "deterministic": true,
+    "cost": "moderate"
+  },
+  "capabilities": ["fs", "net", "threads"],
+  "ports": {
+    "inputs": [
+      {
+        "name": "roots",
+        "type": "dirpath_list",
+        "required": false,
+        "fallback": null,
+        "shape_hint": "list of project roots to search for an existing graph",
+        "streams": false,
+        "description": "Project roots searched for an existing graph (okfgraph.db or .okfgraph/*.db)."
+      },
+      {
+        "name": "db_path",
+        "type": "filepath",
+        "required": false,
+        "fallback": "control:db_path",
+        "shape_hint": "path to a .db file",
+        "streams": false,
+        "description": "The graph database file; wins over roots when wired."
+      },
+      {
+        "name": "bundle_root",
+        "type": "dirpath",
+        "required": false,
+        "fallback": "control:bundle_root",
+        "shape_hint": "folder for the graph's markdown bundle",
+        "streams": false,
+        "description": "Where the graph's markdown bundle lives; empty uses .okfgraph/bundle beside the database."
+      },
+      {
+        "name": "embedding_dim",
+        "type": "string",
+        "required": false,
+        "fallback": "control:embedding_dim",
+        "shape_hint": "one of the ladder widths 32..1024",
+        "streams": false,
+        "description": "Vector width the graph is built at."
+      },
+      {
+        "name": "model_id",
+        "type": "string",
+        "required": false,
+        "fallback": "control:model_id",
+        "shape_hint": "owner/name model id served by embroider",
+        "streams": false,
+        "description": "Embedding model the graph is pinned to."
+      }
+    ],
+    "outputs": [
+      {
+        "name": "knowledge",
+        "type": "okf_graph",
+        "streams": false,
+        "description": "The graph handle: db_path, url, bundle_root, model_id, embedding_dim, lane and space."
+      },
+      {
+        "name": "url",
+        "type": "string",
+        "streams": false,
+        "description": "Loopback URL of the okf serve-equivalent owner for this graph."
+      }
+    ]
+  },
+  "controls": [
+    {
+      "kind": "path",
+      "name": "db_path",
+      "label": "Database",
+      "description": "The graph database to open or create.",
+      "role": "BIDIRECTIONAL",
+      "datatype": "filepath",
+      "persisted": true,
+      "default": "",
+      "mode": "save_file",
+      "filters": ["Knowledge DB (*.db)", "All Files (*)"],
+      "history": 10
+    },
+    {
+      "kind": "path",
+      "name": "bundle_root",
+      "label": "Bundle folder",
+      "description": "Where the graph's markdown bundle lives (empty: .okfgraph/bundle beside the database).",
+      "role": "BIDIRECTIONAL",
+      "datatype": "dirpath",
+      "persisted": true,
+      "default": "",
+      "mode": "folder",
+      "history": 10
+    },
+    {
+      "kind": "choice",
+      "name": "embedding_dim",
+      "label": "Vector dim",
+      "description": "The vector width stored in the graph.",
+      "role": "BIDIRECTIONAL",
+      "datatype": "string",
+      "persisted": true,
+      "default": "512",
+      "options": [
+        {"value": "32", "label": "32 dims", "doc": "Smallest Matryoshka width."},
+        {"value": "64", "label": "64 dims", "doc": "Matryoshka width 64."},
+        {"value": "128", "label": "128 dims", "doc": "Matryoshka width 128."},
+        {"value": "256", "label": "256 dims", "doc": "Matryoshka width 256."},
+        {"value": "512", "label": "512 dims", "doc": "Default width."},
+        {"value": "768", "label": "768 dims", "doc": "Matryoshka width 768."},
+        {"value": "1024", "label": "1024 dims", "doc": "Full native width."}
+      ]
+    },
+    {
+      "kind": "text",
+      "name": "model_id",
+      "label": "Embedding model",
+      "description": "The embroider model id the graph's vectors are pinned to.",
+      "role": "INTERNAL",
+      "datatype": "string",
+      "persisted": true,
+      "default": "google/embeddinggemma-2"
+    },
+    {
+      "kind": "display",
+      "name": "status",
+      "label": "Status",
+      "description": "The serving lane and model.",
+      "role": "DISPLAY",
+      "datatype": "str",
+      "persisted": false,
+      "default": "Not running."
+    }
+  ],
+  "structure": {"dynamic": false, "keys": [], "facts": [], "shape_doc": null},
+  "examples": [],
+  "native_kernel": "brocart.knowledge_graph",
+  "state": {"api": 2}
+}

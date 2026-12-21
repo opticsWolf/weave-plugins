@@ -1,0 +1,6 @@
+# lbug's cxx bridge compiles a C++ shim that calls std::numeric_limits<T>::max().
+# On Windows, the Win32 headers pull in the `max` macro unless NOMINMAX is
+# defined, which turns that call into a syntax error. Defining it here keeps
+# `cargo check --workspace` and `cargo test` working on a plain checkout.
+[env]
+CXXFLAGS = { value = "-DNOMINMAX", force = false }

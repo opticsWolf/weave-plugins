@@ -8,7 +8,9 @@
 # `embroider` crate itself is banned outside its allowed parents so Craie
 # cannot reach ONNX Runtime by depending on it. Craie links no ONNX Runtime
 # and no Python bindings (coderadar is built with default-features = false
-# and only `watcher`).
+# and only `watcher`). Brocart builds okfgraph with `server` and `http-embed`
+# (which implies `external`; no `embed`, no `vision`), so its embeddings come
+# from embroider over HTTP and it links no ONNX Runtime either.
 
 [graph]
 # Check every feature of every workspace member so the graph is the union of
@@ -67,7 +69,7 @@ deny = [
   # D11: ONNX Runtime is allowed only under the two crates that link it.
   # `wrappers` names crates allowed a direct dependency on `ort`, so any
   # other crate (Craie included) that tries to depend on `ort` fails.
-  { crate = "ort", wrappers = ["embroider", "bobine"], reason = "ONNX Runtime is allowed only in embroider-plugin and bobine-plugin (via embroider and bobine), D11" },
+  { crate = "ort", wrappers = ["embroider", "bobine"], reason = "ONNX Runtime is allowed only in embroider-plugin and bobine-plugin (via embroider and bobine), D11; Brocart uses embroider over HTTP" },
   # D11, second half: craie links no ONNX Runtime and must not reach it by
   # depending on the `embroider` crate (with its `runtime` feature). In the
   # graph cargo-deny sees, the direct parents of `embroider` are
@@ -78,9 +80,9 @@ deny = [
   { crate = "embroider", wrappers = ["embroider-plugin", "bobine", "okfgraph"], reason = "only embroider-plugin may link the embroider crate; bobine links it through bobine-plugin and okfgraph uses registry only, D11" },
   # coderadar is taken with default-features = false: no Python extension.
   { crate = "pyo3", reason = "weave-plugins links no Python bindings" },
-  # Weave's plugin-boundary bans, kept here so the plugins cannot pull these
-  # into Weave's or Silk's process through the plugin graph.
-  { crate = "lbug", reason = "LadybugDB stays in OKFgraph's okf serve" },
+  # LadybugDB is OKFgraph's graph store: Brocart links it only through
+  # okfgraph, never as a direct dependency of a plugin.
+  { crate = "lbug", wrappers = ["okfgraph"], reason = "LadybugDB is linked only through OKFgraph (Brocart's graph store), never directly" },
   { crate = "rusqlite", reason = "no SQLite in weave-plugins" },
   { crate = "libsqlite3-sys", reason = "no SQLite in weave-plugins" },
   { crate = "libsql", reason = "no libsql/SQLite in weave-plugins" },
@@ -92,5 +94,6 @@ deny = [
 unknown-registry = "deny"
 unknown-git = "deny"
 # weave-node is pinned by rev to opticsWolf/Weave until a Weave tag
-# exists with weave-node 2.0 (see the TODO in Cargo.toml).
-allow-git = ["https://github.com/opticsWolf/Weave"]
+# exists with weave-node 2.0 (see the TODO in Cargo.toml); okfgraph is pinned
+# to opticsWolf/OKFgraph's http-embed branch until it lands in a release.
+allow-git = ["https://github.com/opticsWolf/Weave", "https://github.com/opticsWolf/OKFgraph"]

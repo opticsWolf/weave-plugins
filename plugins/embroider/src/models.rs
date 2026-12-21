@@ -62,6 +62,12 @@ pub enum Session {
     /// Unit tests only: a real session needs weights on disk.
     #[cfg(test)]
     Stub,
+    /// Unit tests only: a stub embedder that returns small fixed-width vectors.
+    #[cfg(test)]
+    StubEmbed,
+    /// Unit tests only: a stub vision encoder that returns small fixed-width vectors.
+    #[cfg(test)]
+    StubVision,
 }
 
 /// What a caller wants from a model, in route vocabulary.
@@ -464,6 +470,14 @@ fn facts_of(session: &Session) -> Facts {
         #[cfg(test)]
         Session::Stub => {
             Facts { used_cuda: false, precision: embroider::Precision::Fp32, dim: 0, max_length: 0 }
+        }
+        #[cfg(test)]
+        Session::StubEmbed => {
+            Facts { used_cuda: false, precision: embroider::Precision::Fp32, dim: 4, max_length: 8 }
+        }
+        #[cfg(test)]
+        Session::StubVision => {
+            Facts { used_cuda: false, precision: embroider::Precision::Fp32, dim: 3, max_length: 0 }
         }
     }
 }

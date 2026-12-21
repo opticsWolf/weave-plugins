@@ -11,6 +11,7 @@ green CI, plus per-platform archives whose SHA-256 digests feed Weave's
 | Craie | `craie-v0.1.0`, `craie-v0.1.1`, ... | `opticswolf/craie` | `craie` |
 | Embroider | `embroider-v0.1.0`, ... | `opticswolf/embroider` | `embroider` |
 | Bobine | `bobine-v0.1.0`, ... | `opticswolf/bobine` | `bobine-plugin` |
+| Brocart | `brocart-v0.1.0`, ... | `opticswolf/brocart` | `brocart` |
 
 The version in the tag is the plugin set's version: keep it in step with the
 matching `weave-plugin.toml` `[plugin] version` and crate version before
@@ -30,7 +31,7 @@ version and platform:
 | `linux-x86_64` | `ubuntu-latest` | `craie-v0.1.0-linux-x86_64.zip` |
 | `macos-aarch64` | `macos-latest` | `craie-v0.1.0-macos-aarch64.zip` |
 
-(Replace `craie` with `embroider` or `bobine` and keep the binary name from
+(Replace `craie` with `embroider`, `bobine` or `brocart` and keep the binary name from
 the table above.) Every platform uses a zip archive because Weave's installer
 (`weave-plugin/src/provision.rs`) only unpacks zip: it rejects symlink entries
 and restores Unix mode bits on Unix. Archives therefore contain no symlinks,
@@ -64,7 +65,9 @@ the distribution's symlink chain: embroider's lookup finds the Linux
 `ThirdPartyNotices.txt` ship as `LICENSES/onnxruntime-LICENSE.txt` and
 `LICENSES/onnxruntime-ThirdPartyNotices.txt`. The bobine archive ships no ONNX
 Runtime of its own: it requires `opticswolf/embroider` and loads the library
-from embroider's install directory (`ORT_DYLIB_PATH`).
+from embroider's install directory (`ORT_DYLIB_PATH`). The brocart archive also
+ships no ONNX Runtime of its own: it requires `opticswolf/embroider >=0.2, <0.3`
+and reaches text, image and rerank lanes over embroider's HTTP wire.
 
 Compute a lowercase 64-character hex SHA-256 of each archive and publish both
 the archive and its digest as GitHub release assets on the tag:
@@ -105,8 +108,11 @@ the published asset URL and SHA-256:
 }
 ```
 
-Embroider's entry has no `requires`; bobine's entry adds
-`"requires": { "opticswolf/embroider": ">=0.2,<0.3" }`; Craie has no
+Embroider's entry has no `requires`; bobine's and brocart's entries add
+`"requires": { "opticswolf/embroider": ">=0.2,<0.3" }`; brocart's entry also
+carries `"contracts": { "weave-node": "2.0", "okf-ops": "1" }` because its
+service child serves the OKFgraph op contract through its per-graph owners.
+Craie has no
 `requires` because embroider is optional for it (semantic ranking uses it
 only when installed, found through the host-published address or the
 standalone discovery file). Craie's `calls` can name the contracts it serves
@@ -117,9 +123,9 @@ contract must be served by a version in range.
 
 ## Automated release workflow
 
-`.github/workflows/release.yml` runs on pushes of `craie-v*`, `embroider-v*`
-and `bobine-v*` tags, and can be dispatched manually with a `tag` input to
-rebuild an existing tag without moving it:
+`.github/workflows/release.yml` runs on pushes of `craie-v*`, `embroider-v*`,
+`bobine-v*` and `brocart-v*` tags, and can be dispatched manually with a `tag`
+input to rebuild an existing tag without moving it:
 
 ```sh
 gh workflow run release.yml --ref main -f tag=embroider-v0.1.0
@@ -149,6 +155,9 @@ The workflow:
    reports the bundled ORT library path (`ort_dylib` exists and matches
    `bin/<library>`), and shuts the host down through `POST /admin/shutdown`.
    Bobine's smoke test is `--version` (it loads embroider's ORT at runtime).
+   Brocart starts `--listen 127.0.0.1:0 --idle-exit 0`, reads the startup JSON
+   line, checks `GET /health` reports `engine: "brocart"` and the okfgraph
+   version, and shuts the host down through `POST /admin/shutdown`.
 4. In a final job with `permissions: contents: write`, computes the lowercase
    SHA-256 of every archive, writes `<archive>.sha256` files and a
    `SHA256SUMS`, prints the matching `packaging/plugins.json` entry into the

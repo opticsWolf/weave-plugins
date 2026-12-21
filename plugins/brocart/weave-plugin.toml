@@ -1,0 +1,42 @@
+# Brocart: the knowledge-graph plugin set (D12, §10.8).
+#
+# Weave starts one service process (`brocart --weave-node`) for the set.
+# Brocart owns one `okf serve`-equivalent server per open graph and takes its
+# text, image and rerank lanes from embroider over HTTP (D11): it links no ONNX Runtime.
+format = "weave-plugin 1.2"
+
+[plugin]
+publisher = "opticswolf"
+id = "brocart"
+version = "0.1.0"
+weave = ">=0.3, <0.4"
+name = "Brocart"
+description = "OKFgraph knowledge graphs as a Weave plugin: search, ingest, views and re-embed, with embeddings from embroider."
+license = "AGPL-3.0-only"
+rpc = "brocart"
+requires = ["opticswolf/embroider >=0.2, <0.3"]
+
+# Knowledge graphs live in files anywhere the user puts them, the plugin
+# binds loopback HTTP servers and starts embroider when standalone.
+[capabilities]
+fs = ["*"]
+net = ["127.0.0.1", "localhost"]
+threads = true
+subprocess = true
+
+[[component]]
+id = "brocart.service"
+provider = "process"
+path = "bin/brocart"
+contract = "weave-node 2.0"
+mode = "service"
+args = ["--weave-node"]
+nodes = [
+  "brocart.knowledge_graph",
+  "brocart.okf_query",
+  "brocart.okf_ingest",
+  "brocart.search",
+  "brocart.concepts",
+  "brocart.chunks",
+  "brocart.reembed",
+]
