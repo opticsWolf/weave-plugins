@@ -71,7 +71,6 @@ the published asset URL and SHA-256:
   "version": "0.1.0",
   "weave": ">=0.3,<0.4",
   "contracts": { "weave-node": "1.4" },
-  "requires": { "opticswolf/embroider": ">=0.1,<0.2" },
   "platforms": {
     "windows-x86_64": {
       "url": "https://github.com/opticsWolf/weave-plugins/releases/download/craie-v0.1.0/craie-v0.1.0-windows-x86_64.zip",
@@ -90,8 +89,11 @@ the published asset URL and SHA-256:
 ```
 
 Embroider's entry has no `requires`; bobine's entry adds
-`"requires": { "opticswolf/embroider": ">=0.1,<0.2" }`; Craie's `calls` can
-name the contracts it serves once the handlers land. The catalog is checked
+`"requires": { "opticswolf/embroider": ">=0.1,<0.2" }`; Craie has no
+`requires` because embroider is optional for it (semantic ranking uses it
+only when installed, found through the host-published address or the
+standalone discovery file). Craie's `calls` can name the contracts it serves
+once the handlers land. The catalog is checked
 by Weave's `plugins.ensure` and by the release consistency check (M8): every
 `requires` must resolve to a compatible catalog entry, and every `calls`
 contract must be served by a version in range.

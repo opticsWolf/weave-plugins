@@ -14,9 +14,9 @@ name = "Craie"
 description = "CodeRadar code intelligence: Weave node kinds and the craie.* RPC namespace."
 license = "AGPL-3.0-only"
 rpc = "craie"
-# Craie reaches the shared inference host over HTTP for semantic ranking
-# (D11, §10.6). The same pairing is checked by Weave's plugins.json.
-requires = ["opticswolf/embroider >=0.1, <0.2"]
+# Embroider is optional for Craie: semantic ranking uses its HTTP lane when
+# embroider is installed (found through the host-published address or the
+# standalone discovery file), and Craie must load without it (§10.5, D11).
 
 [[component]]
 id = "craie.service"

@@ -21,8 +21,10 @@ handlers will live.
 The bobine binary is named `bobine-plugin` so it does not collide with the
 `bobine` conversion crate; the embroider package is `embroider-plugin`
 because the workspace also links the `embroider` crate. Craie's manifest
-claims the `craie` RPC namespace; Craie and bobine both require
-`opticswolf/embroider >=0.1, <0.2` (D11).
+claims the `craie` RPC namespace; bobine requires
+`opticswolf/embroider >=0.1, <0.2` (D11). Craie also uses embroider's HTTP
+lane for semantic ranking when it is installed, but does not require it so
+Craie loads without it (§10.5).
 
 ## Layout
 

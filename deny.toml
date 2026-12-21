@@ -3,10 +3,12 @@
 #   cargo deny check
 #
 # The plugins are AGPL-3.0-only. Their dependency boundary is D11: ONNX
-# Runtime (`ort`) is allowed only as a dependency of the `embroider` and
-# `bobine` crates, which the `embroider-plugin` and `bobine-plugin` crates
-# wrap. Craie links no ONNX Runtime and no Python bindings (coderadar is built
-# with default-features = false and only `watcher`).
+# Runtime (`ort`) enters only through the `embroider` and `bobine` crates,
+# wrapped by the `embroider-plugin` and `bobine-plugin` crates, and the
+# `embroider` crate itself is banned outside its allowed parents so Craie
+# cannot reach ONNX Runtime by depending on it. Craie links no ONNX Runtime
+# and no Python bindings (coderadar is built with default-features = false
+# and only `watcher`).
 
 [graph]
 # Check every feature of every workspace member so the graph is the union of
@@ -66,6 +68,14 @@ deny = [
   # `wrappers` names crates allowed a direct dependency on `ort`, so any
   # other crate (Craie included) that tries to depend on `ort` fails.
   { crate = "ort", wrappers = ["embroider", "bobine"], reason = "ONNX Runtime is allowed only in embroider-plugin and bobine-plugin (via embroider and bobine), D11" },
+  # D11, second half: craie links no ONNX Runtime and must not reach it by
+  # depending on the `embroider` crate (with its `runtime` feature). In the
+  # graph cargo-deny sees, the direct parents of `embroider` are
+  # `embroider-plugin`, `bobine` (which `bobine-plugin` links) and `okfgraph`
+  # (whose `client` feature uses only `registry`, no runtime, via coderadar);
+  # `bobine-plugin` itself has no direct `embroider` dependency. Any other
+  # parent, including a direct dependency from craie, is banned.
+  { crate = "embroider", wrappers = ["embroider-plugin", "bobine", "okfgraph"], reason = "only embroider-plugin may link the embroider crate; bobine links it through bobine-plugin and okfgraph uses registry only, D11" },
   # coderadar is taken with default-features = false: no Python extension.
   { crate = "pyo3", reason = "weave-plugins links no Python bindings" },
   # Weave's plugin-boundary bans, kept here so the plugins cannot pull these
