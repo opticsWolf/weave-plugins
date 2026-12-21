@@ -1,6 +1,6 @@
 [package]
 name = "plugin-common"
-description = "Shared CLI and scaffolding for the weave-plugins binaries."
+description = "Shared CLI, discovery and ONNX Runtime lookup for the weave-plugins binaries."
 version.workspace = true
 edition.workspace = true
 license = "AGPL-3.0-only"
@@ -9,3 +9,15 @@ rust-version.workspace = true
 publish = false
 
 [dependencies]
+dirs.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[target.'cfg(unix)'.dependencies]
+libc.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.52", features = ["Win32_Foundation", "Win32_System_Threading"] }
+
+[dev-dependencies]
+tempfile.workspace = true

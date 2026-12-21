@@ -39,3 +39,16 @@ coderadar = { version = "0.19", default-features = false, features = ["watcher"]
 # else in this workspace may depend on `ort` (deny.toml).
 embroider = { version = "=0.17.1", default-features = false, features = ["runtime"] }
 bobine = "0.13"
+
+# Plugin HTTP hosts (embroider and bobine), model identity and wire types.
+axum = { version = "0.8", default-features = false, features = ["http1", "tokio", "json", "query"] }
+base64 = "0.22"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+tokio = { version = "1.53", default-features = false }
+tempfile = "3"
+
+# Per-user state directory for plugin discovery files.
+dirs = "6"
+libc = "0.2"
