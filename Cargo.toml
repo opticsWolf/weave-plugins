@@ -1,0 +1,41 @@
+# Weave's own plugin sets: Craie, embroider and bobine.
+#
+# The workspace is a single dependency boundary: every crate links Weave's
+# `weave-node` SDK, while the heavy plugin-only dependencies (code-graph and
+# ONNX Runtime stacks) stay here and out of Weave and Silk. `cargo deny`
+# allows `ort` only through `embroider` and `bobine` (D11).
+[workspace]
+resolver = "2"
+members = [
+  "crates/plugin-common",
+  "plugins/craie",
+  "plugins/embroider",
+  "plugins/bobine",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+authors = ["opticsWolf"]
+# coderadar 0.19 needs Rust 1.97; the toolchain is Weave's stable channel.
+rust-version = "1.97"
+
+[workspace.dependencies]
+plugin-common = { path = "crates/plugin-common" }
+
+# TODO(weave-plugins): switch to a Weave tag (v0.3.0, which ships
+# weave-node 1.4) once that tag exists. Until then pin the current
+# origin/dev_okfgraph commit, the branch that carries weave-node 1.4 and
+# weave-plugin 1.2.
+weave-node = { git = "https://github.com/opticsWolf/Weave", rev = "794de1019dc886ba4726dde9bb63570aa01478e9" }
+
+# CodeRadar 0.19 on crates.io: no default features, so no Python bindings,
+# no CLI/MCP and no `embed` feature; `watcher` gives the graph watcher
+# primitives. Embeddings go over embroider's HTTP lane (D11).
+coderadar = { version = "0.19", default-features = false, features = ["watcher"] }
+
+# The inference stack. embroider 0.17.1 pins `ort = "=2.0.0-rc.13"` and both
+# link it with `load-dynamic`; bobine 0.13 uses the same `ort` pin. Nothing
+# else in this workspace may depend on `ort` (deny.toml).
+embroider = { version = "=0.17.1", default-features = false, features = ["runtime"] }
+bobine = "0.13"

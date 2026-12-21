@@ -1,0 +1,6 @@
+[toolchain]
+# Same channel and components Weave's rust-ci.yml installs with
+# dtolnay/rust-toolchain@stable. Keep in step with Weave.
+channel = "stable"
+components = ["clippy", "rustfmt"]
+profile = "minimal"

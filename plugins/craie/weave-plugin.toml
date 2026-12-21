@@ -1,0 +1,27 @@
+# Craie: CodeRadar's Weave plugin set (D5, D8, §10.1-§10.4).
+#
+# One process serves both the Craie node kinds and the `craie.*` RPC
+# namespace (weave-node 1.4 service mode). Standalone use is
+# `craie serve --root <repo>`, which is not launched through this manifest.
+format = "weave-plugin 1.2"
+
+[plugin]
+publisher = "opticswolf"
+id = "craie"
+version = "0.1.0"
+weave = ">=0.3, <0.4"
+name = "Craie"
+description = "CodeRadar code intelligence: Weave node kinds and the craie.* RPC namespace."
+license = "AGPL-3.0-only"
+rpc = "craie"
+# Craie reaches the shared inference host over HTTP for semantic ranking
+# (D11, §10.6). The same pairing is checked by Weave's plugins.json.
+requires = ["opticswolf/embroider >=0.1, <0.2"]
+
+[[component]]
+id = "craie.service"
+provider = "process"
+path = "bin/craie"
+contract = "weave-node 1.4"
+mode = "service"
+args = ["--weave-node"]

@@ -1,0 +1,23 @@
+# Embroider: the shared ONNX inference host (D11, §10.1, §10.6).
+#
+# Weave starts one service process (`embroider --weave-node`) for the set
+# and publishes its loopback HTTP endpoint to sets that require it. The
+# standalone form is `embroider --listen <addr>`.
+format = "weave-plugin 1.2"
+
+[plugin]
+publisher = "opticswolf"
+id = "embroider"
+version = "0.1.0"
+weave = ">=0.3, <0.4"
+name = "Embroider"
+description = "Shared ONNX inference host: model registry and HTTP embeddings, rerank and image embeddings."
+license = "AGPL-3.0-only"
+
+[[component]]
+id = "embroider.service"
+provider = "process"
+path = "bin/embroider"
+contract = "weave-node 1.4"
+mode = "service"
+args = ["--weave-node"]

@@ -1,0 +1,24 @@
+[package]
+name = "bobine-plugin"
+description = "Bobine's Weave plugin binary and manifest: PDF and document conversion (§10.7)."
+version.workspace = true
+edition.workspace = true
+license = "AGPL-3.0-only"
+authors.workspace = true
+rust-version.workspace = true
+publish = false
+
+# Declared now so Cargo.lock and `cargo deny` see the real graph; the
+# handlers that use them land in the next milestones.
+[lints.cargo]
+unused_dependencies = "allow"
+
+# Binary `bobine-plugin`, distinct from the `bobine` conversion crate it links.
+[[bin]]
+name = "bobine-plugin"
+path = "src/main.rs"
+
+[dependencies]
+plugin-common.workspace = true
+weave-node.workspace = true
+bobine.workspace = true

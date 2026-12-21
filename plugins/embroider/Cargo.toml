@@ -1,0 +1,25 @@
+[package]
+name = "embroider-plugin"
+description = "Embroider's Weave plugin binary and manifest: the shared ONNX inference host (D11)."
+version.workspace = true
+edition.workspace = true
+license = "AGPL-3.0-only"
+authors.workspace = true
+rust-version.workspace = true
+publish = false
+
+# Declared now so Cargo.lock and `cargo deny` see the real graph; the
+# handlers that use them land in the next milestones.
+[lints.cargo]
+unused_dependencies = "allow"
+
+# Package and library names differ because the workspace also links the
+# `embroider` inference crate (0.17.1).
+[[bin]]
+name = "embroider"
+path = "src/main.rs"
+
+[dependencies]
+plugin-common.workspace = true
+weave-node.workspace = true
+embroider.workspace = true

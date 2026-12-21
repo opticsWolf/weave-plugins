@@ -1,0 +1,23 @@
+[package]
+name = "craie"
+description = "Craie: CodeRadar's code intelligence as a Weave plugin set (D5, D8)."
+version.workspace = true
+edition.workspace = true
+license = "AGPL-3.0-only"
+authors.workspace = true
+rust-version.workspace = true
+publish = false
+
+# Declared now so Cargo.lock and `cargo deny` see the real graph; the
+# handlers that use them land in the next milestones.
+[lints.cargo]
+unused_dependencies = "allow"
+
+[[bin]]
+name = "craie"
+path = "src/main.rs"
+
+[dependencies]
+plugin-common.workspace = true
+weave-node.workspace = true
+coderadar.workspace = true

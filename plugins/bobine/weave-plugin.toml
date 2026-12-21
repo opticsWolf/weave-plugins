@@ -1,0 +1,24 @@
+# Bobine: the document converter plugin set (§10.1, §10.7).
+#
+# Weave starts one service process (`bobine-plugin --weave-node`) for the
+# set. Bobine does not ship ONNX Runtime again: it requires embroider and
+# loads the runtime from that plugin's install directory (D11).
+format = "weave-plugin 1.2"
+
+[plugin]
+publisher = "opticswolf"
+id = "bobine"
+version = "0.1.0"
+weave = ">=0.3, <0.4"
+name = "Bobine"
+description = "PDF and document conversion (Markdown and assets out) as a Weave plugin."
+license = "AGPL-3.0-only"
+requires = ["opticswolf/embroider >=0.1, <0.2"]
+
+[[component]]
+id = "bobine.service"
+provider = "process"
+path = "bin/bobine-plugin"
+contract = "weave-node 1.4"
+mode = "service"
+args = ["--weave-node"]
