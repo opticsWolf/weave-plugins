@@ -1,0 +1,77 @@
+# Release build stub for weave-plugins.
+#
+# Triggered by per-plugin tags: craie-v0.1.0, embroider-v0.1.0,
+# bobine-v0.1.0, ... (see RELEASING.md). Builds the tagged plugin's binary
+# on Windows, Linux and macOS and uploads a staged set directory as a
+# workflow artifact. Publishing the GitHub release, computing archive
+# SHA-256s and updating Weave's packaging/plugins.json stay manual for now.
+
+name: release
+
+on:
+  push:
+    tags:
+      - 'craie-v*'
+      - 'embroider-v*'
+      - 'bobine-v*'
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+  CARGO_PROFILE_RELEASE_DEBUG: "0"
+
+jobs:
+  build:
+    name: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Identify plugin from tag
+        id: plugin
+        shell: bash
+        run: |
+          tag="${GITHUB_REF_NAME}"
+          case "$tag" in
+            craie-v*) package=craie; binary=craie; manifest=plugins/craie/weave-plugin.toml ;;
+            embroider-v*) package=embroider-plugin; binary=embroider; manifest=plugins/embroider/weave-plugin.toml ;;
+            bobine-v*) package=bobine-plugin; binary=bobine-plugin; manifest=plugins/bobine/weave-plugin.toml ;;
+            *) echo "unexpected tag: $tag" >&2; exit 1 ;;
+          esac
+          echo "package=$package" >> "$GITHUB_OUTPUT"
+          echo "binary=$binary" >> "$GITHUB_OUTPUT"
+          echo "manifest=$manifest" >> "$GITHUB_OUTPUT"
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: . -> target
+      - name: cargo build --release
+        run: cargo build --release -p ${{ steps.plugin.outputs.package }}
+      - name: Stage plugin set
+        shell: bash
+        run: |
+          binary="${{ steps.plugin.outputs.binary }}"
+          manifest="${{ steps.plugin.outputs.manifest }}"
+          tag="${GITHUB_REF_NAME}"
+          ext=""
+          if [ "$RUNNER_OS" = "Windows" ]; then ext=".exe"; fi
+          stage="dist/${tag}-${RUNNER_OS}"
+          mkdir -p "$stage/bin"
+          cp "target/release/${binary}${ext}" "$stage/bin/${binary}${ext}"
+          cp "$manifest" "$stage/weave-plugin.toml"
+          if [ -n "$ext" ]; then
+            sed -i "s|path = \"bin/${binary}\"|path = \"bin/${binary}${ext}\"|" "$stage/weave-plugin.toml"
+          fi
+          cp LICENSE "$stage/LICENSE"
+          mkdir -p "$stage/LICENSES"
+          cp LICENSES/AGPL-3.0-only.txt "$stage/LICENSES/AGPL-3.0-only.txt"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ github.ref_name }}-${{ runner.os }}
+          path: dist/

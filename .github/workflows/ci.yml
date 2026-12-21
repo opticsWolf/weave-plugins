@@ -1,0 +1,164 @@
+# CI for weave-plugins.
+#
+# Path-filtered per-plugin jobs so a Craie change never builds ONNX Runtime
+# and an embroider/bobine change never pulls CodeRadar's tree-sitter stack.
+# The shared job covers crates/plugin-common and workspace policy files;
+# fmt and cargo deny are cheap and always run. Each plugin job runs clippy
+# with -D warnings and `cargo test -p <package>` on Windows, Linux and macOS.
+
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  pull-requests: read
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
+  RUST_BACKTRACE: "1"
+
+jobs:
+  changes:
+    name: changes
+    runs-on: ubuntu-latest
+    outputs:
+      shared: ${{ steps.filter.outputs.shared }}
+      craie: ${{ steps.filter.outputs.craie }}
+      embroider: ${{ steps.filter.outputs.embroider }}
+      bobine: ${{ steps.filter.outputs.bobine }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dorny/paths-filter@v3
+        id: filter
+        with:
+          filters: |
+            shared:
+              - 'crates/**'
+              - 'Cargo.toml'
+              - 'Cargo.lock'
+              - 'deny.toml'
+              - 'rust-toolchain.toml'
+              - 'rustfmt.toml'
+              - '.github/workflows/ci.yml'
+            craie:
+              - 'plugins/craie/**'
+            embroider:
+              - 'plugins/embroider/**'
+            bobine:
+              - 'plugins/bobine/**'
+
+  fmt:
+    name: fmt
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt
+      - name: cargo fmt --all --check
+        run: cargo fmt --all --check
+
+  deny:
+    name: cargo deny
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: EmbarkStudios/cargo-deny-action@v2
+        with:
+          command: check
+
+  shared:
+    name: shared (plugin-common)
+    needs: changes
+    if: ${{ needs.changes.outputs.shared == 'true' || github.event_name == 'workflow_dispatch' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: . -> target
+      - name: clippy
+        run: cargo clippy -p plugin-common --all-targets -- -D warnings
+      - name: test
+        run: cargo test -p plugin-common
+
+  craie:
+    name: craie (${{ matrix.os }})
+    needs: changes
+    if: ${{ needs.changes.outputs.shared == 'true' || needs.changes.outputs.craie == 'true' || github.event_name == 'workflow_dispatch' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: . -> target
+      - name: clippy
+        run: cargo clippy -p craie --all-targets -- -D warnings
+      - name: test
+        run: cargo test -p craie
+
+  embroider:
+    name: embroider (${{ matrix.os }})
+    needs: changes
+    if: ${{ needs.changes.outputs.shared == 'true' || needs.changes.outputs.embroider == 'true' || github.event_name == 'workflow_dispatch' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: . -> target
+      - name: clippy
+        run: cargo clippy -p embroider-plugin --all-targets -- -D warnings
+      - name: test
+        run: cargo test -p embroider-plugin
+
+  bobine:
+    name: bobine (${{ matrix.os }})
+    needs: changes
+    if: ${{ needs.changes.outputs.shared == 'true' || needs.changes.outputs.bobine == 'true' || github.event_name == 'workflow_dispatch' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: . -> target
+      - name: clippy
+        run: cargo clippy -p bobine-plugin --all-targets -- -D warnings
+      - name: test
+        run: cargo test -p bobine-plugin
