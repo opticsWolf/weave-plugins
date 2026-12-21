@@ -59,21 +59,23 @@ use.
 
 Brocart finds a running embroider through the shared discovery record
 (`<state_dir>/embroider.json`) or starts one (`BROCART_EMBROIDER` or the
-installed `opticswolf/embroider` binary). For a graph's `(model_id,
-embedding_dim)` it calls `POST /admin/load` once to get a scoped
-`/views/<handle>/v1` endpoint (cached per host, model and width), or falls
+installed `opticswolf/embroider` binary). For a graph's text model and width,
+its default paired image model at the same width, and the configured rerank
+model, it calls `POST /admin/load` once per lane to get scoped
+`/views/<handle>/v1` endpoints (cached per host, model and width), or falls
 back to the unscoped `/v1` endpoint when the host's `/v1/models` already
-serves that exact model and width. Each graph's settings are selected with
-OKFgraph's typed `okfgraph::embed::http::{HttpBackend, HttpEndpoint}` API
-with `http-embed` (no `embed`, no `vision`, no `ort`). The image and rerank
-lanes stay on their OKFgraph defaults until separate embroider handles are
-selected for them.
+serves that exact model. Each graph's settings are selected with OKFgraph's
+typed `okfgraph::embed::http::{HttpBackend, HttpEndpoint}` API with
+`http-embed` (no `embed`, no `vision`, no `ort`). If the host has no image or
+rerank model, graph open still succeeds: that lane points at the text view and
+the first call using it returns OKFgraph's `CONFIG_INVALID` error naming the
+lane and model.
 
-Text search queries are embedded through the graph's own `embed` op and
-passed to `search` as `query_vector`, so search works in a no-ORT build where
-OKFgraph's in-process query embedding is compiled out. The graph's
-embedding-space pin still checks the model and width embroider reports; a
-mismatch is refused, never re-embedded silently.
+OKFgraph's Router embeds search queries, reranks concepts/chunks and encodes
+images over those HTTP lanes, so Brocart passes the normal op parameters and
+never supplies a `query_vector`. The graph's embedding-space pin still checks
+the model and width embroider reports; a mismatch is refused, never
+re-embedded silently.
 
 ## Node kinds
 

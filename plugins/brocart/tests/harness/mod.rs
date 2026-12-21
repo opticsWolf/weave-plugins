@@ -4,7 +4,7 @@
 
 #![allow(dead_code)]
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
@@ -18,22 +18,36 @@ use std::time::{Duration, Instant};
 use serde_json::{json, Value as Json};
 use tempfile::TempDir;
 
+/// One view loaded on the stub host: a model, an optional width and its kind.
+#[derive(Clone, Debug)]
+pub struct StubView {
+    pub handle: String,
+    pub model_id: String,
+    pub dim: Option<i64>,
+    pub kind: &'static str,
+}
+
 /// What the stub embroider host has been asked for.
 #[derive(Default)]
 pub struct StubState {
-    pub loaded: Option<(String, i64)>,
+    pub views: Vec<StubView>,
+    pub fallback: Option<(String, i64)>,
+    pub allowed_models: Option<HashSet<String>>,
+    pub next_view: usize,
     pub admin_loads: usize,
     pub embed_requests: usize,
+    pub image_requests: usize,
+    pub rerank_requests: usize,
     pub tokenize_requests: usize,
     pub models_requests: usize,
     pub fail_load: bool,
     pub embed_batches: Vec<usize>,
+    pub rerank_bodies: Vec<Json>,
 }
 
 /// A loopback stand-in for `opticswolf/embroider`'s HTTP wire: `/health`,
-/// `/admin/load`, the unscoped `/v1/models`, and a scoped view's
-/// `/views/view-1/v1/models`, `/views/view-1/v1/embeddings` and
-/// `/views/view-1/tokenize`.
+/// `/admin/load`, the unscoped `/v1/models`, and per-view `/views/<handle>/v1`
+/// routes for text embeddings, image embeddings, rerank and tokenize.
 pub struct StubEmbroider {
     pub url: String,
     state: Arc<Mutex<StubState>>,
@@ -47,13 +61,30 @@ impl StubEmbroider {
     }
 
     pub fn start_with(model_id: &str, dim: i64, fail_load: bool) -> StubEmbroider {
+        StubEmbroider::start_config(model_id, dim, fail_load, None)
+    }
+
+    /// A host that serves only the default text model; image and rerank loads
+    /// are refused so graph open must still succeed and lane calls fail later.
+    pub fn start_text_only() -> StubEmbroider {
+        let allowed = HashSet::from(["google/embeddinggemma-2".to_string()]);
+        StubEmbroider::start_config("google/embeddinggemma-2", 512, false, Some(allowed))
+    }
+
+    fn start_config(
+        model_id: &str,
+        dim: i64,
+        fail_load: bool,
+        allowed_models: Option<HashSet<String>>,
+    ) -> StubEmbroider {
         let listener = TcpListener::bind(("127.0.0.1", 0)).expect("bind stub embroider");
         let address = listener.local_addr().expect("stub address");
         listener.set_nonblocking(true).expect("stub nonblocking");
         let url = format!("http://{address}");
         let state = Arc::new(Mutex::new(StubState {
-            loaded: Some((model_id.to_string(), dim)),
+            fallback: Some((model_id.to_string(), dim)),
             fail_load,
+            allowed_models,
             ..StubState::default()
         }));
         let stop = Arc::new(AtomicBool::new(false));
@@ -97,6 +128,18 @@ impl StubEmbroider {
         self.state.lock().unwrap_or_else(|e| e.into_inner()).embed_requests
     }
 
+    pub fn image_requests(&self) -> usize {
+        self.state.lock().unwrap_or_else(|e| e.into_inner()).image_requests
+    }
+
+    pub fn rerank_requests(&self) -> usize {
+        self.state.lock().unwrap_or_else(|e| e.into_inner()).rerank_requests
+    }
+
+    pub fn rerank_bodies(&self) -> Vec<Json> {
+        self.state.lock().unwrap_or_else(|e| e.into_inner()).rerank_bodies.clone()
+    }
+
     pub fn tokenize_requests(&self) -> usize {
         self.state.lock().unwrap_or_else(|e| e.into_inner()).tokenize_requests
     }
@@ -106,7 +149,13 @@ impl StubEmbroider {
     }
 
     pub fn loaded(&self) -> Option<(String, i64)> {
-        self.state.lock().unwrap_or_else(|e| e.into_inner()).loaded.clone()
+        let state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        state
+            .views
+            .iter()
+            .find(|view| view.kind == "embed")
+            .map(|view| (view.model_id.clone(), view.dim.unwrap_or(0)))
+            .or_else(|| state.fallback.clone())
     }
 
     pub fn embed_batches(&self) -> Vec<usize> {
@@ -179,7 +228,21 @@ fn route(
     state: &Arc<Mutex<StubState>>,
 ) -> (u16, Json) {
     let mut st = state.lock().unwrap_or_else(|e| e.into_inner());
-    match (method, path) {
+    let (handle, rest) = match path.strip_prefix("/views/") {
+        Some(after) => match after.split_once('/') {
+            Some((handle, tail)) => (Some(handle.to_string()), format!("/{tail}")),
+            None => (Some(after.to_string()), "/".to_string()),
+        },
+        None => (None, path.to_string()),
+    };
+    let view = match &handle {
+        Some(handle) => match st.views.iter().find(|view| view.handle == *handle).cloned() {
+            Some(view) => Some(view),
+            None => return (404, json!({"error": {"message": format!("unknown view {handle}")}})),
+        },
+        None => None,
+    };
+    match (method, rest.as_str()) {
         ("GET", "/health") => {
             (200, json!({"ok": true, "status": "ok", "engine": "embroider", "version": "0.17.1"}))
         }
@@ -193,28 +256,89 @@ fn route(
                 .and_then(Json::as_str)
                 .unwrap_or("google/embeddinggemma-2")
                 .to_string();
-            let dim = request.get("dim").and_then(Json::as_i64).unwrap_or(512);
-            st.loaded = Some((model_id.clone(), dim));
+            if let Some(allowed) = &st.allowed_models {
+                if !allowed.contains(&model_id) {
+                    return (
+                        400,
+                        json!({"error": {"message": format!("model '{model_id}' is not available on this host")}}),
+                    );
+                }
+            }
+            let dim = request.get("dim").and_then(Json::as_i64);
+            if let Some(existing) = st.views.iter().find(|view| view.model_id == model_id && view.dim == dim)
+            {
+                return (
+                    200,
+                    json!({
+                        "handle_id": existing.handle,
+                        "endpoint": format!("{base_url}/views/{}/v1", existing.handle),
+                        "model_id": model_id,
+                        "dim": dim,
+                    }),
+                );
+            }
+            st.next_view += 1;
+            let handle = format!("view-{}", st.next_view);
+            let kind = kind_for_model(&model_id);
+            st.views.push(StubView { handle: handle.clone(), model_id: model_id.clone(), dim, kind });
             (
                 200,
                 json!({
-                    "handle_id": "view-1",
-                    "endpoint": format!("{base_url}/views/view-1/v1"),
+                    "handle_id": handle,
+                    "endpoint": format!("{base_url}/views/{handle}/v1"),
                     "model_id": model_id,
                     "dim": dim,
                 }),
             )
         }
-        ("GET", "/v1/models") | ("GET", "/views/view-1/v1/models") => {
+        ("GET", "/v1/models") | ("GET", "/models") => {
             st.models_requests += 1;
-            let (model_id, dim) =
-                st.loaded.clone().unwrap_or_else(|| ("google/embeddinggemma-2".to_string(), 512));
-            (200, json!({"object": "list", "data": [model_row(&model_id, dim)]}))
+            if let Some(view) = &view {
+                (200, json!({"object": "list", "data": [model_row(view, &st)]}))
+            } else {
+                let rows: Vec<Json> = if st.views.is_empty() {
+                    st.fallback
+                        .as_ref()
+                        .map(|(model_id, dim)| {
+                            model_row(
+                                &StubView {
+                                    handle: String::new(),
+                                    model_id: model_id.clone(),
+                                    dim: Some(*dim),
+                                    kind: kind_for_model(model_id),
+                                },
+                                &st,
+                            )
+                        })
+                        .into_iter()
+                        .collect()
+                } else {
+                    st.views.iter().map(|view| model_row(view, &st)).collect()
+                };
+                (200, json!({"object": "list", "data": rows}))
+            }
         }
-        ("POST", "/v1/embeddings") | ("POST", "/views/view-1/v1/embeddings") => {
+        ("POST", "/v1/embeddings") | ("POST", "/embeddings") => {
+            let (model_id, dim) = match &view {
+                Some(view) if view.kind == "embed" => {
+                    (view.model_id.clone(), view.dim.unwrap_or(512).max(1) as usize)
+                }
+                Some(view) => {
+                    return (
+                        501,
+                        json!({"error": {"message": format!("{} is a {} model", view.model_id, view.kind)}}),
+                    )
+                }
+                None => st
+                    .views
+                    .iter()
+                    .find(|view| view.kind == "embed")
+                    .map(|view| (view.model_id.clone(), view.dim.unwrap_or(512)))
+                    .or_else(|| st.fallback.clone())
+                    .map(|(model_id, dim)| (model_id, dim.max(1) as usize))
+                    .unwrap_or_else(|| ("google/embeddinggemma-2".to_string(), 512)),
+            };
             st.embed_requests += 1;
-            let (model_id, dim) =
-                st.loaded.clone().unwrap_or_else(|| ("google/embeddinggemma-2".to_string(), 512));
             let inputs: Vec<String> = match request.get("input") {
                 Some(Json::String(text)) => vec![text.clone()],
                 Some(Json::Array(items)) => {
@@ -227,7 +351,7 @@ fn route(
                 .iter()
                 .enumerate()
                 .map(|(index, text)| {
-                    json!({"object": "embedding", "index": index, "embedding": vector(text, dim as usize)})
+                    json!({"object": "embedding", "index": index, "embedding": vector(text, dim)})
                 })
                 .collect();
             (
@@ -240,7 +364,78 @@ fn route(
                 }),
             )
         }
-        ("POST", "/tokenize") | ("POST", "/views/view-1/tokenize") => {
+        ("POST", "/v1/images/embeddings") | ("POST", "/images/embeddings") => {
+            let (model_id, dim) = match &view {
+                Some(view) if view.kind == "vision" => {
+                    (view.model_id.clone(), view.dim.unwrap_or(512).max(1) as usize)
+                }
+                Some(view) => {
+                    return (
+                        501,
+                        json!({"error": {"message": format!("{} is a {} model", view.model_id, view.kind)}}),
+                    )
+                }
+                None => ("google/embeddinggemma-2-vision".to_string(), 512),
+            };
+            st.image_requests += 1;
+            let count = match request.get("image").or_else(|| request.get("input")) {
+                Some(Json::Array(items)) => items.len(),
+                Some(_) => 1,
+                None => 0,
+            };
+            let data: Vec<Json> = (0..count)
+                .map(
+                    |index| json!({"object": "embedding", "index": index, "embedding": vector("image", dim)}),
+                )
+                .collect();
+            (
+                200,
+                json!({
+                    "object": "list",
+                    "model": model_id,
+                    "data": data,
+                    "usage": {"prompt_tokens": 0, "total_tokens": 0},
+                }),
+            )
+        }
+        ("POST", "/v1/rerank") | ("POST", "/rerank") => {
+            let model_id = match &view {
+                Some(view) if view.kind == "rerank" => view.model_id.clone(),
+                Some(view) => {
+                    return (
+                        501,
+                        json!({"error": {"message": format!("{} is a {} model", view.model_id, view.kind)}}),
+                    )
+                }
+                None => "cross-encoder/mmarco-mMiniLMv2-L12-H384-v1".to_string(),
+            };
+            st.rerank_requests += 1;
+            st.rerank_bodies.push(request.clone());
+            let docs: Vec<&str> = request
+                .get("documents")
+                .and_then(Json::as_array)
+                .into_iter()
+                .flatten()
+                .filter_map(Json::as_str)
+                .collect();
+            let results: Vec<Json> = docs
+                .iter()
+                .enumerate()
+                .map(|(index, doc)| {
+                    let lower = doc.to_lowercase();
+                    let score = if lower.contains("beta") {
+                        0.9
+                    } else if lower.contains("alpha") {
+                        0.1
+                    } else {
+                        0.5
+                    };
+                    json!({"index": index, "relevance_score": score})
+                })
+                .collect();
+            (200, json!({"model": model_id, "results": results}))
+        }
+        ("POST", "/tokenize") | ("POST", "/v1/tokenize") => {
             st.tokenize_requests += 1;
             let content = request.get("content").and_then(Json::as_str).unwrap_or("");
             let count = (content.chars().count() / 4).max(1);
@@ -250,21 +445,56 @@ fn route(
     }
 }
 
-fn model_row(model_id: &str, dim: i64) -> Json {
-    json!({
+fn kind_for_model(model_id: &str) -> &'static str {
+    if model_id.contains("vision") {
+        "vision"
+    } else if model_id.contains("rerank") || model_id.starts_with("cross-encoder/") {
+        "rerank"
+    } else {
+        "embed"
+    }
+}
+
+fn model_row(view: &StubView, st: &StubState) -> Json {
+    let dim = view.dim.unwrap_or(0);
+    let family = match view.kind {
+        "vision" => "embeddinggemma-2-vision",
+        "rerank" => "rerank",
+        _ => "embeddinggemma-2",
+    };
+    let space = match view.kind {
+        "vision" => format!("embroider/{}@{}:vision", view.model_id, dim),
+        "rerank" => format!("embroider/{}@rerank", view.model_id),
+        _ => format!("embroider/{}@{}", view.model_id, dim),
+    };
+    let mut row = json!({
         "engine": "embroider",
-        "kind": "embed",
-        "id": model_id,
-        "dim": dim,
-        "max_length": 512,
-        "family": "embeddinggemma-2",
+        "kind": view.kind,
+        "id": view.model_id,
+        "max_length": if view.kind == "vision" { 0 } else { 512 },
+        "family": family,
         "precision": "fp32",
-        "space": format!("embroider/{model_id}@{dim}"),
+        "space": space,
         "device": "cpu",
         "engine_version": "0.17.1",
         "contract": "embroider/1",
         "revision": "stub-rev-1",
-    })
+    });
+    if view.kind != "rerank" {
+        row["dim"] = json!(dim);
+    }
+    if view.kind == "vision" {
+        let (partner, partner_dim) = st
+            .views
+            .iter()
+            .find(|view| view.kind == "embed")
+            .map(|view| (view.model_id.clone(), view.dim.unwrap_or(512)))
+            .or_else(|| st.fallback.clone())
+            .unwrap_or_else(|| ("google/embeddinggemma-2".to_string(), 512));
+        row["text_partner"] = json!(partner);
+        row["text_partner_space"] = json!(format!("embroider/{partner}@{partner_dim}"));
+    }
+    row
 }
 
 /// Deterministic bag-of-words hashed vector, unit length. Texts sharing words

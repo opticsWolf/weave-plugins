@@ -279,7 +279,7 @@ fn every_kind_computes_through_the_graph_owner_and_stub_embroider() {
     assert_eq!(handle["model_id"], "google/embeddinggemma-2", "{handle}");
     let url = output_json(&graph, "url");
     assert!(url.as_str().unwrap_or("").starts_with("http://127.0.0.1:"), "{url}");
-    assert_eq!(stub.admin_loads(), 1);
+    assert_eq!(stub.admin_loads(), 3, "one /admin/load per lane: text, image, rerank");
 
     // brocart.okf_ingest stores text and reports what it took.
     let ingest = service.compute_ok(

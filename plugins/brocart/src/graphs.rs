@@ -291,7 +291,21 @@ impl GraphManager {
             return Ok((self.existing_handle(key, options, url), None));
         }
         let host_url = embedding::ensure_host()?;
-        let endpoint = embedding::view_endpoint(&host_url, &options.model_id, options.embedding_dim)?;
+        let text_endpoint =
+            embedding::view_endpoint(&host_url, &options.model_id, Some(options.embedding_dim))?;
+        let defaults = Settings::default();
+        let image_model_id = okfgraph::embed::default_image_model_id(&options.model_id);
+        let rerank_model_id = defaults.rerank_model_id.clone();
+        // Each HTTP lane reads the first row of GET /v1/models, so image and
+        // rerank need their own scoped view. When the host has no such model,
+        // point that lane at the text view instead of failing graph open:
+        // OKFgraph opens the lane lazily and the first image/rerank call
+        // reports CONFIG_INVALID naming the lane and its model.
+        let image_endpoint =
+            embedding::view_endpoint(&host_url, &image_model_id, Some(options.embedding_dim))
+                .unwrap_or_else(|_| text_endpoint.clone());
+        let rerank_endpoint = embedding::view_endpoint(&host_url, &rerank_model_id, None)
+            .unwrap_or_else(|_| text_endpoint.clone());
         let mut map = Map::new();
         map.insert("db_path".into(), json!(key));
         if let Some(bundle) = options.bundle_root.as_deref().filter(|root| !root.trim().is_empty()) {
@@ -299,9 +313,11 @@ impl GraphManager {
         }
         map.insert("model_id".into(), json!(options.model_id));
         map.insert("embedding_dim".into(), json!(options.embedding_dim));
+        map.insert("image_model_id".into(), json!(image_model_id));
+        map.insert("rerank_model_id".into(), json!(rerank_model_id));
         let base =
             Settings::from_map(&map).map_err(|err| format!("graph settings refused: {}", err.message))?;
-        let settings = embedding::apply_settings(&base, &endpoint)?;
+        let settings = embedding::apply_settings(&base, &text_endpoint, &image_endpoint, &rerank_endpoint)?;
         let (errors, _warnings) = settings.checks();
         if !errors.is_empty() {
             return Err(format!("graph settings refused: {}", errors.join("; ")));
@@ -411,32 +427,10 @@ pub fn init(idle_exit: Duration) {
 
 /// Call one op on an already-resolved handle.
 ///
-/// OKFgraph's `search` op embeds its text query in-process only when the
-/// `embed` feature is compiled in; a no-ORT Brocart build has the HTTP
-/// embedding lane instead, so the query vector is fetched through the graph's
-/// own `embed` op (which checks the graph's pins and calls embroider) and
-/// passed as `query_vector`. An explicit `query_vector` always wins.
+/// OKFgraph's Router embeds text queries, reranks and encodes images over the
+/// per-graph HTTP lanes selected by [`embedding::apply_settings`], so callers
+/// pass the op's own parameters and never supply a `query_vector`.
 pub fn call_handle(handle: &GraphHandle, op: &str, params: &Map<String, Value>) -> Result<Value, String> {
-    let mut owned = params.clone();
-    if op == "search" && !owned.contains_key("query_vector") {
-        if let Some(query) = owned.get("query").and_then(Value::as_str).map(str::to_string) {
-            let mut embed = Map::new();
-            embed.insert("texts".into(), json!([query]));
-            embed.insert("task".into(), json!("Query"));
-            let answer = raw_call(handle, "embed", &embed)?;
-            let vector = answer
-                .get("vectors")
-                .and_then(Value::as_array)
-                .and_then(|rows| rows.first())
-                .cloned()
-                .ok_or_else(|| "embed returned no query vector".to_string())?;
-            owned.insert("query_vector".into(), vector);
-        }
-    }
-    raw_call(handle, op, &owned)
-}
-
-fn raw_call(handle: &GraphHandle, op: &str, params: &Map<String, Value>) -> Result<Value, String> {
     let client = OpHttpClient::with_timeout(&handle.url, OP_TIMEOUT)
         .map_err(|err| format!("graph client: {}", err.message))?
         .with_token(okfgraph::client::token_for(&handle.db_path));

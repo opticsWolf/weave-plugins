@@ -72,7 +72,7 @@ fn graph_lifecycle_ingest_search_views_and_reembed_use_stub_embroider() {
     assert_eq!(handle["model_id"], "google/embeddinggemma-2", "{handle}");
     assert_eq!(handle["embedding_dim"], 512, "{handle}");
     assert_eq!(handle["lane"], "B", "{handle}");
-    assert_eq!(stub.admin_loads(), 1, "one /admin/load for the scoped view");
+    assert_eq!(stub.admin_loads(), 3, "one /admin/load per lane: text, image, rerank");
     assert_eq!(stub.loaded(), Some(("google/embeddinggemma-2".to_string(), 512)));
 
     let graphs = host.rpc("brocart.graphs", json!({}));
@@ -103,7 +103,7 @@ fn graph_lifecycle_ingest_search_views_and_reembed_use_stub_embroider() {
     let db2 = db_path(&dir2);
     let handle2 = host.post("/graphs/ensure", &json!({"db_path": db2}).to_string()).json();
     assert_eq!(handle2["db_path"], Json::String(db2.clone()), "{handle2}");
-    assert_eq!(stub.admin_loads(), 1, "the scoped view endpoint is cached");
+    assert_eq!(stub.admin_loads(), 3, "the scoped view endpoints are cached");
 
     // Search chunks by vector through the graph owner.
     let search = host.rpc(
@@ -230,6 +230,176 @@ fn mismatched_embroider_view_is_refused_with_a_clear_message() {
     let error = answer.json()["error"].as_str().expect("error text").to_string();
     assert!(error.contains("embroider"), "{error}");
     assert!(error.contains("google/embeddinggemma-2"), "{error}");
+
+    let status = host.shutdown().expect("clean shutdown");
+    assert_eq!(status.code(), Some(0));
+}
+
+fn tiny_png_bytes() -> Vec<u8> {
+    let mut bytes = vec![0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a];
+    bytes.extend_from_slice(&[1, 2, 3, 4]);
+    bytes
+}
+
+#[test]
+fn search_without_query_vector_and_rerank_use_http_lanes() {
+    let stub = StubEmbroider::start();
+    let mut host = Host::start_with_embroider(&["--listen", "127.0.0.1:0", "--idle-exit", "0"], &stub);
+    let dir = tempfile::tempdir().expect("tempdir");
+    let db = db_path(&dir);
+    let handle = host.post("/graphs/ensure", &json!({"db_path": db}).to_string());
+    assert_eq!(handle.status, 200, "{}", handle.body);
+
+    let alpha = host.rpc(
+        "brocart.ingest",
+        json!({
+            "db_path": db, "kind": "thoughts",
+            "thoughts": "alpha alpha alpha retrieval notes about alpha",
+            "title": "Alpha", "topic": "rerank",
+        }),
+    );
+    let beta = host.rpc(
+        "brocart.ingest",
+        json!({
+            "db_path": db, "kind": "thoughts",
+            "thoughts": "beta beta beta retrieval notes about beta",
+            "title": "Beta", "topic": "rerank",
+        }),
+    );
+    assert!(alpha["concept_id"].as_str().is_some(), "{alpha}");
+    assert!(beta["concept_id"].as_str().is_some(), "{beta}");
+
+    let before_embed = stub.embed_requests();
+    let search = host.rpc(
+        "brocart.search",
+        json!({
+            "db_path": db, "query": "alpha retrieval notes", "target": "concepts",
+            "rank": "none", "limit": 5,
+        }),
+    );
+    assert!(search.as_array().is_some_and(|rows| !rows.is_empty()), "{search}");
+    assert!(
+        stub.embed_requests() > before_embed,
+        "search embedded its query over HTTP without a query_vector"
+    );
+
+    let rerank_before = stub.rerank_requests();
+    let reranked = host.rpc(
+        "brocart.search",
+        json!({
+            "db_path": db, "query": "alpha retrieval notes", "target": "concepts",
+            "rank": "cross", "limit": 5,
+        }),
+    );
+    let rows = reranked.as_array().expect("concept rows");
+    assert!(!rows.is_empty(), "{reranked}");
+    assert_eq!(rows[0]["title"], "Beta", "the HTTP reranker reorders the rows: {reranked}");
+    assert_eq!(rows[0]["cross_score"], 0.9, "{reranked}");
+    assert_eq!(stub.rerank_requests(), rerank_before + 1, "one HTTP rerank request");
+    let bodies = stub.rerank_bodies();
+    assert_eq!(bodies.last().unwrap()["model"], "cross-encoder/mmarco-mMiniLMv2-L12-H384-v1", "{bodies:?}");
+
+    let chunk_before = stub.rerank_requests();
+    let chunks = host.rpc(
+        "brocart.search",
+        json!({
+            "db_path": db, "query": "alpha retrieval notes", "target": "chunks",
+            "rerank": true, "limit": 5,
+        }),
+    );
+    let chunk_rows = chunks.as_array().expect("chunk rows");
+    assert!(!chunk_rows.is_empty(), "{chunks}");
+    assert!(chunk_rows.iter().all(|row| row.get("cross_score").is_some()), "{chunks}");
+    assert!(stub.rerank_requests() > chunk_before, "chunk rerank used the HTTP reranker");
+
+    let status = host.shutdown().expect("clean shutdown");
+    assert_eq!(status.code(), Some(0));
+}
+
+#[test]
+fn image_ingest_embeds_through_the_embroider_vision_lane() {
+    let stub = StubEmbroider::start();
+    let mut host = Host::start_with_embroider(&["--listen", "127.0.0.1:0", "--idle-exit", "0"], &stub);
+    let dir = tempfile::tempdir().expect("tempdir");
+    let db = db_path(&dir);
+    let bundle = dir.path().join("bundle");
+    std::fs::create_dir_all(&bundle).expect("bundle");
+    let handle = host
+        .post("/graphs/ensure", &json!({"db_path": db, "bundle_root": bundle.to_string_lossy()}).to_string());
+    assert_eq!(handle.status, 200, "{}", handle.body);
+
+    let image = dir.path().join("chart.png");
+    std::fs::write(&image, tiny_png_bytes()).expect("write image");
+    let before = stub.image_requests();
+    let ingested = host.rpc(
+        "brocart.op",
+        json!({
+            "db_path": db, "op": "ingest",
+            "params": {
+                "kind": "image", "image_path": image.to_string_lossy(),
+                "mode": "omni", "caption": "a sales chart", "concept_id": "images/chart",
+            },
+        }),
+    );
+    assert!(ingested.get("id").is_some() || ingested.get("concept_id").is_some(), "{ingested}");
+    assert_eq!(stub.image_requests(), before + 1, "the image lane posted once over HTTP");
+
+    let status = host.shutdown().expect("clean shutdown");
+    assert_eq!(status.code(), Some(0));
+}
+
+#[test]
+fn missing_image_and_rerank_models_fail_per_call_not_at_graph_open() {
+    let stub = StubEmbroider::start_text_only();
+    let mut host = Host::start_with_embroider(&["--listen", "127.0.0.1:0", "--idle-exit", "0"], &stub);
+    let dir = tempfile::tempdir().expect("tempdir");
+    let db = db_path(&dir);
+    let bundle = dir.path().join("bundle");
+    std::fs::create_dir_all(&bundle).expect("bundle");
+    let handle = host
+        .post("/graphs/ensure", &json!({"db_path": db, "bundle_root": bundle.to_string_lossy()}).to_string());
+    assert_eq!(handle.status, 200, "graph open succeeds with only the text model: {}", handle.body);
+    assert_eq!(stub.loaded(), Some(("google/embeddinggemma-2".to_string(), 512)));
+
+    let alpha = host.rpc(
+        "brocart.ingest",
+        json!({
+            "db_path": db, "kind": "thoughts",
+            "thoughts": "alpha retrieval notes", "title": "Alpha", "topic": "missing",
+        }),
+    );
+    assert!(alpha["concept_id"].as_str().is_some(), "{alpha}");
+
+    let rerank = host.rpc_answer(
+        "brocart.search",
+        json!({
+            "db_path": db, "query": "alpha", "target": "concepts",
+            "rank": "cross", "limit": 5,
+        }),
+    );
+    let error = rerank["error"]["message"].as_str().unwrap_or_default();
+    assert!(error.contains("CONFIG_INVALID"), "{rerank}");
+    assert!(error.contains("rerank"), "{rerank}");
+    assert!(error.contains("cross-encoder/mmarco-mMiniLMv2-L12-H384-v1"), "{rerank}");
+
+    let image = dir.path().join("chart.png");
+    std::fs::write(&image, tiny_png_bytes()).expect("write image");
+    let image_error = host.rpc_answer(
+        "brocart.op",
+        json!({
+            "db_path": db, "op": "ingest",
+            "params": {
+                "kind": "image", "image_path": image.to_string_lossy(),
+                "mode": "omni", "caption": "a sales chart", "concept_id": "images/chart",
+            },
+        }),
+    );
+    let error = image_error["error"]["message"].as_str().unwrap_or_default();
+    assert!(error.contains("CONFIG_INVALID"), "{image_error}");
+    assert!(error.contains("image"), "{image_error}");
+    assert!(error.contains("google/embeddinggemma-2-vision"), "{image_error}");
+    assert_eq!(stub.image_requests(), 0, "missing image model never reached the image POST");
+    assert_eq!(stub.rerank_requests(), 0, "missing rerank model never reached the rerank POST");
 
     let status = host.shutdown().expect("clean shutdown");
     assert_eq!(status.code(), Some(0));

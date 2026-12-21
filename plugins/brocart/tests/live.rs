@@ -148,6 +148,33 @@ fn live_embeddings_come_from_a_locally_built_embroider() {
     assert!(!hits.is_empty(), "{search}");
     assert!(hits.iter().any(|hit| hit.to_string().to_lowercase().contains("glacier")), "{search}");
 
+    // Rerank goes through embroider's cross-encoder lane (the graph opened
+    // with the default mmarco reranker model loaded on the same host).
+    let beta = host.rpc(
+        "brocart.ingest",
+        json!({
+            "db_path": db,
+            "kind": "thoughts",
+            "thoughts": "Rivers meander across floodplains and deposit sediment.",
+            "title": "River",
+            "topic": "geology",
+        }),
+    );
+    assert!(beta["concept_id"].as_str().is_some(), "{beta}");
+    let reranked = host.rpc(
+        "brocart.search",
+        json!({
+            "db_path": db,
+            "query": "glaciers carve valleys moraines",
+            "target": "concepts",
+            "rank": "cross",
+            "limit": 5,
+        }),
+    );
+    let rows = reranked.as_array().expect("reranked concepts");
+    assert!(!rows.is_empty(), "{reranked}");
+    assert!(rows.iter().all(|row| row.get("cross_score").is_some()), "{reranked}");
+
     let status = host.shutdown().expect("clean shutdown");
     assert_eq!(status.code(), Some(0));
 }

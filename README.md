@@ -29,9 +29,9 @@ uses embroider's HTTP lane for semantic ranking when it is installed, but
 does not require it so Craie loads without it (§10.5).
 
 Brocart owns one `okf serve`-equivalent server per open graph (locks, leases
-and `--idle-exit` as `okf serve` runs them), configures each graph's text
-embedding lane through OKFgraph's typed `embed::http` API, and serves the
-`brocart.*` node kinds and RPC methods. The Brocart node kinds moved out
+and `--idle-exit` as `okf serve` runs them), configures each graph's text,
+image and rerank lanes through OKFgraph's typed `embed::http` API, and serves
+the `brocart.*` node kinds and RPC methods. The Brocart node kinds moved out
 of Silk under `brocart.*`; Silk keeps `okf_tools` and calls the plugin over
 RPC. Brocart's `weave-plugin.toml` is version `0.1.0`.
 
@@ -67,7 +67,7 @@ release packaging stages the built binary there (see `RELEASING.md`).
 (`13bc9a9`, which carries `weave-node 2.0` and `weave-declaration-2`) because
 no Weave tag with weave-node 2.0 exists yet; the workspace `Cargo.toml`
 carries a TODO to switch to a Weave tag when it lands. `okfgraph` is pinned to
-the OKFgraph `http-embed` branch (`f398297`) until that feature lands in a
+the OKFgraph `http-embed` branch (`bee798e`) until that feature lands in a
 release. `ort` is allowed only under `embroider` and `bobine`, which the
 `embroider-plugin` and `bobine-plugin` crates wrap (deny.toml, D11).
 `cargo tree -p brocart-plugin -e normal` shows no `ort`.

@@ -64,22 +64,24 @@ pub fn ensure_host() -> Result<String, String> {
     Ok(record.url.trim_end_matches('/').to_string())
 }
 
-/// The scoped `/v1` endpoint for *model_id* at *dim* on the running embroider
-/// host, loading (or pinning) that view through `/admin/load`.
+/// The scoped `/v1` endpoint for *model_id* on the running embroider host,
+/// loading (or pinning) that view through `/admin/load`.
 ///
-/// The endpoint is cached per `(host, model, dim)`, so every graph at the same
-/// width shares one view and `/admin/load` is not called again for each graph.
-pub fn view_endpoint(host_url: &str, model_id: &str, dim: i64) -> Result<String, String> {
+/// Text and vision lanes pass their vector width; a reranker has no width and
+/// passes `None`. The endpoint is cached per `(host, model, dim)`, so every
+/// graph at the same model and width shares one view and `/admin/load` is not
+/// called again for each graph.
+pub fn view_endpoint(host_url: &str, model_id: &str, dim: Option<i64>) -> Result<String, String> {
     let host = host_url.trim_end_matches('/').to_string();
     let key = (host.clone(), model_id.to_string(), dim);
     if let Some(found) = cache().lock().unwrap_or_else(|err| err.into_inner()).get(&key).cloned() {
         return Ok(found);
     }
-    let admin_detail = match http::post(
-        &format!("{host}/admin/load"),
-        &json!({"model_id": model_id, "dim": dim}),
-        ADMIN_TIMEOUT,
-    ) {
+    let mut request = json!({"model_id": model_id});
+    if let Some(dim) = dim {
+        request["dim"] = json!(dim);
+    }
+    let admin_detail = match http::post(&format!("{host}/admin/load"), &request, ADMIN_TIMEOUT) {
         Ok(answer) if answer.status == 200 => {
             if let Ok(value) = answer.json() {
                 if let Some(endpoint) =
@@ -106,7 +108,7 @@ pub fn view_endpoint(host_url: &str, model_id: &str, dim: i64) -> Result<String,
                 let matches = value.get("data").and_then(Value::as_array).into_iter().flatten().any(|row| {
                     row.get("engine").and_then(Value::as_str) == Some("embroider")
                         && row.get("id").and_then(Value::as_str) == Some(model_id)
-                        && row.get("dim").and_then(Value::as_i64) == Some(dim)
+                        && dim.is_none_or(|dim| row.get("dim").and_then(Value::as_i64) == Some(dim))
                 });
                 if matches {
                     let endpoint = host_endpoint(&host);
@@ -117,8 +119,9 @@ pub fn view_endpoint(host_url: &str, model_id: &str, dim: i64) -> Result<String,
         }
     }
     Err(format!(
-        "embroider at {host} cannot serve {model_id} at {dim} dims: {admin_detail}. \
-         Start embroider without an admin token, or load {model_id} at {dim} dims on it first."
+        "embroider at {host} cannot serve {model_id}{}: {admin_detail}. \
+         Start embroider without an admin token, or load {model_id} on it first.",
+        dim.map(|dim| format!(" at {dim} dims")).unwrap_or_default()
     ))
 }
 
@@ -131,17 +134,19 @@ fn host_endpoint(host: &str) -> String {
     }
 }
 
-/// Configure one graph's settings to embed through the scoped embroider text
-/// endpoint. The returned settings pass OKFgraph's own validation; the base
-/// settings object is not mutated, so another graph can select a different
-/// endpoint or model.
-pub fn apply_settings(base: &Settings, endpoint: &str) -> Result<Settings, String> {
-    HttpBackend::new(HttpEndpoint::new(endpoint))
+/// Configure one graph's settings to send its text, image and rerank lanes
+/// through their scoped embroider endpoints. The returned settings pass
+/// OKFgraph's own validation; the base settings object is not mutated, so
+/// another graph can select different endpoints or models.
+pub fn apply_settings(base: &Settings, text: &str, image: &str, rerank: &str) -> Result<Settings, String> {
+    HttpBackend::new(HttpEndpoint::new(text))
+        .with_image(HttpEndpoint::new(image))
+        .with_rerank(HttpEndpoint::new(rerank))
         .apply(base)
         .map_err(|err| format!("graph settings refused: {}", err.message))
 }
 
-type ViewCache = Mutex<HashMap<(String, String, i64), String>>;
+type ViewCache = Mutex<HashMap<(String, String, Option<i64>), String>>;
 
 fn cache() -> &'static ViewCache {
     static CACHE: OnceLock<ViewCache> = OnceLock::new();
@@ -220,18 +225,24 @@ mod tests {
     }
 
     #[test]
-    fn apply_settings_selects_the_http_text_lane_per_graph() {
+    fn apply_settings_selects_the_http_lanes_per_graph() {
         let base = Settings::default();
-        let configured = apply_settings(&base, "http://127.0.0.1:9/views/view-1/v1").unwrap();
+        let configured = apply_settings(
+            &base,
+            "http://127.0.0.1:9/views/text/v1",
+            "http://127.0.0.1:9/views/image/v1",
+            "http://127.0.0.1:9/views/rerank/v1",
+        )
+        .unwrap();
         assert_eq!(configured.backend, "external");
-        assert_eq!(configured.endpoint_url, "http://127.0.0.1:9/views/view-1/v1");
+        assert_eq!(configured.endpoint_url, "http://127.0.0.1:9/views/text/v1");
         assert_eq!(configured.embed_identity, "auto");
-        assert_eq!(configured.image_backend, "embroider");
-        assert!(configured.image_endpoint_url.is_empty());
-        assert_eq!(configured.rerank_backend, "embroider");
-        assert!(configured.rerank_endpoint_url.is_empty());
+        assert_eq!(configured.image_backend, "external");
+        assert_eq!(configured.image_endpoint_url, "http://127.0.0.1:9/views/image/v1");
+        assert_eq!(configured.rerank_backend, "external");
+        assert_eq!(configured.rerank_endpoint_url, "http://127.0.0.1:9/views/rerank/v1");
         assert_eq!(base.backend, "embroider", "the base settings are not mutated");
-        let err = apply_settings(&base, "not-a-url").unwrap_err();
+        let err = apply_settings(&base, "not-a-url", "not-a-url", "not-a-url").unwrap_err();
         assert!(err.contains("endpoint_url"), "{err}");
     }
 

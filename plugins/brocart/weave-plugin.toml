@@ -2,7 +2,7 @@
 #
 # Weave starts one service process (`brocart --weave-node`) for the set.
 # Brocart owns one `okf serve`-equivalent server per open graph and takes its
-# text embeddings from embroider over HTTP (D11): it links no ONNX Runtime.
+# text, image and rerank lanes from embroider over HTTP (D11): it links no ONNX Runtime.
 format = "weave-plugin 1.2"
 
 [plugin]
