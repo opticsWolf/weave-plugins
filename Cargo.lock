@@ -539,8 +539,13 @@ dependencies = [
 name = "bobine-plugin"
 version = "0.1.0"
 dependencies = [
+ "axum",
  "bobine",
- "plugin-common",
+ "futures",
+ "libc",
+ "serde_json",
+ "tempfile",
+ "tokio",
  "weave-node",
 ]
 
