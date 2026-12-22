@@ -13,6 +13,24 @@ green CI, plus per-platform archives whose SHA-256 digests feed Weave's
 | Bobine | `bobine-v0.1.0`, ... | `opticswolf/bobine` | `bobine-plugin` |
 | Brocart | `brocart-v0.1.0`, ... | `opticswolf/brocart` | `brocart` |
 
+## Current release pairing (M8, 2026-12-22)
+
+| Component | Version | Tag |
+|---|---|---|
+| Weave | 0.3.0 | `v0.3.0` (Weave repository) |
+| OKFgraph | 0.21.3 | `v0.21.3` (OKFgraph repository) |
+| weave-plugin | 1.3 | — |
+| Craie | 0.1.0 | `craie-v0.1.0` |
+| Embroider | 0.2.0 | `embroider-v0.2.0` |
+| Bobine | 0.2.0 | `bobine-v0.2.0` |
+| Brocart | 0.1.0 | `brocart-v0.1.0` |
+
+All four plugin tags point at the same `main` commit. Craie, Embroider and
+Bobine keep `weave-plugin 1.2` manifests, which `weave-plugin 1.3` hosts load;
+Brocart's manifest opts into format `weave-plugin 1.3` for its `[[port_type]]`
+declaration. The workspace pins `weave-node` to Weave tag `v0.3.0` and
+`okfgraph` to OKFgraph tag `v0.21.3`.
+
 The version in the tag is the plugin set's version: keep it in step with the
 matching `weave-plugin.toml` `[plugin] version` and crate version before
 tagging. Tags are created only on a green `main` commit and only after the
@@ -83,25 +101,25 @@ certutil -hashfile craie-v0.1.0-windows-x86_64.zip SHA256
 Weave's release catalog is `packaging/plugins.json` (schema
 `packaging/plugins.schema.json`, format `weave-plugin-catalog-1`). Add or
 update one entry per released plugin version after the assets exist, using
-the published asset URL and SHA-256:
+the published asset URL and SHA-256 (shown for Craie 0.1.0):
 
 ```json
 {
   "id": "opticswolf/craie",
-  "version": "0.2.0",
+  "version": "0.1.0",
   "weave": ">=0.3,<0.4",
   "contracts": { "weave-node": "2.0" },
   "platforms": {
     "windows-x86_64": {
-      "url": "https://github.com/opticsWolf/weave-plugins/releases/download/craie-v0.2.0/craie-v0.2.0-windows-x86_64.zip",
+      "url": "https://github.com/opticsWolf/weave-plugins/releases/download/craie-v0.1.0/craie-v0.1.0-windows-x86_64.zip",
       "sha256": "<64 lowercase hex>"
     },
     "linux-x86_64": {
-      "url": "https://github.com/opticsWolf/weave-plugins/releases/download/craie-v0.2.0/craie-v0.2.0-linux-x86_64.zip",
+      "url": "https://github.com/opticsWolf/weave-plugins/releases/download/craie-v0.1.0/craie-v0.1.0-linux-x86_64.zip",
       "sha256": "<64 lowercase hex>"
     },
     "macos-aarch64": {
-      "url": "https://github.com/opticsWolf/weave-plugins/releases/download/craie-v0.2.0/craie-v0.2.0-macos-aarch64.zip",
+      "url": "https://github.com/opticsWolf/weave-plugins/releases/download/craie-v0.1.0/craie-v0.1.0-macos-aarch64.zip",
       "sha256": "<64 lowercase hex>"
     }
   }
@@ -128,8 +146,8 @@ contract must be served by a version in range.
 input to rebuild an existing tag without moving it:
 
 ```sh
-gh workflow run release.yml --ref main -f tag=embroider-v0.1.0
-gh workflow run release.yml --ref main -f tag=embroider-v0.1.0 -f dry_run=true
+gh workflow run release.yml --ref main -f tag=embroider-v0.2.0
+gh workflow run release.yml --ref main -f tag=embroider-v0.2.0 -f dry_run=true
 ```
 
 A dispatch uses the workflow file from the ref it is dispatched on (`main`)

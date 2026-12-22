@@ -603,7 +603,7 @@ version = "0.1.0"
 dependencies = [
  "axum",
  "libc",
- "okfgraph 0.21.2",
+ "okfgraph 0.21.3",
  "plugin-common",
  "serde",
  "serde_json",
@@ -4532,8 +4532,8 @@ dependencies = [
 
 [[package]]
 name = "okfgraph"
-version = "0.21.2"
-source = "git+https://github.com/opticsWolf/OKFgraph?rev=cfe60053dd8a7b796eed5c17861651c0186584f5#cfe60053dd8a7b796eed5c17861651c0186584f5"
+version = "0.21.3"
+source = "git+https://github.com/opticsWolf/OKFgraph?tag=v0.21.3#4097e63a2b8dd0be1989f6fec6570d7b9c2f8302"
 dependencies = [
  "axum",
  "base64 0.22.1",
@@ -7383,16 +7383,16 @@ dependencies = [
 
 [[package]]
 name = "weave-array"
-version = "0.2.6"
-source = "git+https://github.com/opticsWolf/Weave?rev=ba69dd242365c43ba3f878ee20ffa2fe109f2f87#ba69dd242365c43ba3f878ee20ffa2fe109f2f87"
+version = "0.3.0"
+source = "git+https://github.com/opticsWolf/Weave?tag=v0.3.0#23bee97aedccdfeb8b2467c771365815dfe09771"
 dependencies = [
  "serde_json",
 ]
 
 [[package]]
 name = "weave-node"
-version = "0.2.6"
-source = "git+https://github.com/opticsWolf/Weave?rev=ba69dd242365c43ba3f878ee20ffa2fe109f2f87#ba69dd242365c43ba3f878ee20ffa2fe109f2f87"
+version = "0.3.0"
+source = "git+https://github.com/opticsWolf/Weave?tag=v0.3.0#23bee97aedccdfeb8b2467c771365815dfe09771"
 dependencies = [
  "libc",
  "serde_json",
@@ -7405,8 +7405,8 @@ dependencies = [
 
 [[package]]
 name = "weave-node-macros"
-version = "0.2.6"
-source = "git+https://github.com/opticsWolf/Weave?rev=ba69dd242365c43ba3f878ee20ffa2fe109f2f87#ba69dd242365c43ba3f878ee20ffa2fe109f2f87"
+version = "0.3.0"
+source = "git+https://github.com/opticsWolf/Weave?tag=v0.3.0#23bee97aedccdfeb8b2467c771365815dfe09771"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -7415,8 +7415,8 @@ dependencies = [
 
 [[package]]
 name = "weave-protocol"
-version = "0.2.6"
-source = "git+https://github.com/opticsWolf/Weave?rev=ba69dd242365c43ba3f878ee20ffa2fe109f2f87#ba69dd242365c43ba3f878ee20ffa2fe109f2f87"
+version = "0.3.0"
+source = "git+https://github.com/opticsWolf/Weave?tag=v0.3.0#23bee97aedccdfeb8b2467c771365815dfe09771"
 dependencies = [
  "memmap2",
  "serde_json",

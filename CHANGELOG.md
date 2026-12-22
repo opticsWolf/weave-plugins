@@ -1,0 +1,50 @@
+# Changelog
+
+Release notes for the weave-plugins set. Versions follow the per-plugin tags
+described in `RELEASING.md`.
+
+## 2026-12-22 — M8 release
+
+Version pairing: Weave 0.3.0, OKFgraph 0.21.3, `weave-plugin 1.3`, with
+`craie` 0.1.0, `embroider` 0.2.0, `bobine` 0.2.0 and `brocart` 0.1.0.
+The workspace pins `weave-node` to Weave tag `v0.3.0` and `okfgraph` to
+OKFgraph tag `v0.21.3`.
+
+### Craie 0.1.0 — `craie-v0.1.0`
+
+- First release of Craie, CodeRadar's code intelligence as a `weave-node 2.0`
+  service (`craie --weave-node`) and a standalone host (`craie serve --root
+  <repo>`).
+- Serves the `craie.*` node kinds and RPC namespace, including project,
+  search, explore, callers, affected, smells, dead code, clones, cycles,
+  coupling, annotations and history.
+- Adds the code-database lease lifecycle and tracks reindex workers, serializes
+  eviction teardown, writes overlays atomically and accepts `::1` loopback for
+  embroider discovery.
+- Polishes contract schemas, declarations, error prefix and tests.
+
+### Embroider 0.2.0 — `embroider-v0.2.0`
+
+- Shared ONNX inference host (`embroider --weave-node` or `embroider --listen
+  <addr>`): model registry and HTTP embeddings, rerank and image embeddings.
+- Supports base64 request payloads on the embeddings routes and hardens the
+  Windows service stdio, shutdown joins and DNS resolution.
+
+### Bobine 0.2.0 — `bobine-v0.2.0`
+
+- PDF and document conversion plugin (`bobine-plugin`) with the converter HTTP
+  host, route and service loop; requires `opticswolf/embroider >=0.2, <0.3` for
+  the ONNX Runtime and embeddings lanes.
+- Completes the D4 declaration docs, effects, aliases and example, and reuses
+  shared discovery with bobine's own engine version.
+- Polishes contract schemas, declarations, error prefix and tests.
+
+### Brocart 0.1.0 — `brocart-v0.1.0`
+
+- First release of Brocart, the OKFgraph knowledge-graph plugin
+  (`brocart-plugin`, binary `brocart`) built on OKFgraph 0.21.3.
+- Owns one `okf serve`-equivalent server per open graph (locks, leases,
+  discovery and `--idle-exit`) and serves the `brocart.*` node kinds and RPC
+  methods.
+- Configures each graph's text, image and rerank lanes through OKFgraph's
+  `http-embed` API over embroider's HTTP wire, and links no ONNX Runtime.

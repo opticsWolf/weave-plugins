@@ -18,7 +18,7 @@ clients outside Weave.
 | Craie | `plugins/craie/` | `craie` | `craie` | `opticswolf/craie` | `craie serve --root <repo>` | `coderadar` 0.19 (`default-features = false`, `watcher`) |
 | Embroider | `plugins/embroider/` | `embroider-plugin` | `embroider` | `opticswolf/embroider` | `embroider --listen <addr>` | `embroider` =0.17.1 (`runtime`) |
 | Bobine | `plugins/bobine/` | `bobine-plugin` | `bobine-plugin` | `opticswolf/bobine` | `bobine-plugin --listen <addr>` | `bobine` 0.13 |
-| Brocart | `plugins/brocart/` | `brocart-plugin` | `brocart` | `opticswolf/brocart` | `brocart --listen <addr>` | `okfgraph` 0.21.2 (`server`, `http-embed`; no `ort`) |
+| Brocart | `plugins/brocart/` | `brocart-plugin` | `brocart` | `opticswolf/brocart` | `brocart --listen <addr>` | `okfgraph` 0.21.3 (`server`, `http-embed`; no `ort`) |
 
 The bobine binary is named `bobine-plugin` so it does not collide with the
 `bobine` conversion crate; the embroider package is `embroider-plugin`
@@ -36,6 +36,21 @@ the `brocart.*` node kinds and RPC methods. The Brocart node kinds moved out
 of Silk under `brocart.*`; Silk keeps `okf_tools` and calls the plugin over
 RPC. Brocart's `weave-plugin.toml` is version `0.1.0`.
 
+## Releases
+
+The M8 release pairing (2026-12-22) targets Weave 0.3.0 and `weave-plugin 1.3`
+with OKFgraph 0.21.3:
+
+| Plugin | Version | Tag |
+|---|---|---|
+| Craie | 0.1.0 | `craie-v0.1.0` |
+| Embroider | 0.2.0 | `embroider-v0.2.0` |
+| Bobine | 0.2.0 | `bobine-v0.2.0` |
+| Brocart | 0.1.0 | `brocart-v0.1.0` |
+
+See `CHANGELOG.md` for release notes and `RELEASING.md` for the tag scheme,
+archives and catalog entries.
+
 ## Layout
 
 ```text
@@ -50,6 +65,7 @@ deny.toml                  licence, source and dependency-ban policy
 .github/workflows/ci.yml   path-filtered CI
 .github/workflows/release.yml  tag-triggered archives, hashes and smoke tests
 RELEASING.md               tag and archive scheme for plugins.json
+CHANGELOG.md               release notes per plugin version
 ```
 
 ## Building one plugin
@@ -64,15 +80,13 @@ cargo build -p brocart-plugin    # target/debug/brocart(.exe)
 The manifests point at `bin/<binary>` relative to the plugin set directory;
 release packaging stages the built binary there (see `RELEASING.md`).
 
-`weave-node` is pinned to Weave's `dev_okfgraph` commit `e1e77cf` (which
-carries `weave-node 2.0`, `weave-declaration 2.0` stable and `weave-plugin
-1.3` with `[[port_type]]` and the `dirpath_list` built-in) because no Weave
-tag with weave-node 2.0 exists yet; the workspace `Cargo.toml` carries a TODO
-to switch to a Weave tag when it lands. `okfgraph` is pinned to the OKFgraph
-`dev_weave` commit `18f88d7` (optional-lane disablement and probe fixes)
-until that feature lands in a release. `ort` is allowed only under `embroider`
-and `bobine`, which the `embroider-plugin` and `bobine-plugin` crates wrap
-(deny.toml, D11). `cargo tree -p brocart-plugin -e normal` shows no `ort`.
+`weave-node` is pinned to Weave `v0.3.0` (which carries `weave-node 2.0`,
+`weave-declaration 2.0` stable and `weave-plugin 1.3` with `[[port_type]]` and
+the `dirpath_list` built-in). `okfgraph` is pinned to OKFgraph `v0.21.3`
+(optional-lane disablement and probe fixes). `ort` is allowed only under
+`embroider` and `bobine`, which the `embroider-plugin` and `bobine-plugin`
+crates wrap (deny.toml, D11). `cargo tree -p brocart-plugin -e normal` shows
+no `ort`.
 
 ## Checks
 
