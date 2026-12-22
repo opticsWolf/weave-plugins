@@ -132,7 +132,7 @@ fn options_from(params: &Json, require_db: bool) -> Result<GraphOptions, Json> {
     if let Some(model) = params.get("model_id").and_then(Json::as_str).filter(|s| !s.trim().is_empty()) {
         options = options.model_id(model.trim());
     }
-    if let Some(dim) = params.get("embedding_dim").and_then(dim_of) {
+    if let Some(dim) = graphs::parse_embedding_dim(params.get("embedding_dim")).map_err(bad_params)? {
         options = options.embedding_dim(dim).map_err(bad_params)?;
     }
     Ok(options)
@@ -144,10 +144,6 @@ fn db_path(params: &Json) -> Result<String, Json> {
         Some(Json::String(text)) => Ok(text.trim().to_string()),
         Some(other) => Err(bad_params(format!("'db_path' must be text, got {other}"))),
     }
-}
-
-fn dim_of(value: &Json) -> Option<i64> {
-    value.as_i64().or_else(|| value.as_str().and_then(|text| text.trim().parse().ok()))
 }
 
 /// The graph options plus the remaining op params (control keys removed).
@@ -197,9 +193,15 @@ mod tests {
 
     #[test]
     fn invalid_embedding_dim_is_a_bad_params_error() {
-        let err = split_params(&json!({"db_path": "g.db", "embedding_dim": 17})).unwrap_err();
-        assert_eq!(err["code"], -32602, "{err}");
-        assert!(err["message"].as_str().unwrap_or_default().contains("embedding_dim"), "{err}");
+        for bad in [json!(17), json!("abc"), json!(512.5), json!(true), json!([]), json!({}), json!("")] {
+            let err = split_params(&json!({"db_path": "g.db", "embedding_dim": bad})).unwrap_err();
+            assert_eq!(err["code"], -32602, "{bad}: {err}");
+            assert!(err["message"].as_str().unwrap_or_default().contains("embedding_dim"), "{bad}: {err}");
+        }
+        let (defaulted, _) = split_params(&json!({"db_path": "g.db", "embedding_dim": null})).unwrap();
+        assert_eq!(defaulted.embedding_dim, graphs::DEFAULT_EMBEDDING_DIM);
+        let (from_str, _) = split_params(&json!({"db_path": "g.db", "embedding_dim": "256"})).unwrap();
+        assert_eq!(from_str.embedding_dim, 256);
     }
 
     #[test]

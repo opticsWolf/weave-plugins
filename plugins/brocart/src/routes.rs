@@ -153,10 +153,7 @@ async fn ensure_graph(body: Result<Json<Value>, JsonRejection>) -> Result<Json<V
     if let Some(model) = body.get("model_id").and_then(Value::as_str).filter(|s| !s.trim().is_empty()) {
         options = options.model_id(model.trim());
     }
-    if let Some(dim) = body
-        .get("embedding_dim")
-        .and_then(|value| value.as_i64().or_else(|| value.as_str().and_then(|text| text.trim().parse().ok())))
-    {
+    if let Some(dim) = graphs::parse_embedding_dim(body.get("embedding_dim")).map_err(ApiError::BadRequest)? {
         options = options.embedding_dim(dim).map_err(ApiError::BadRequest)?;
     }
     let handle = tokio::task::spawn_blocking(move || graphs::manager().ensure(options, true))
@@ -223,6 +220,20 @@ mod tests {
         }
         for name in ["attacker.example:8080", "[::1]evil.com", "127.0.0.1.evil.com", "10.0.0.1:80", ""] {
             assert!(!is_loopback_host(name), "{name} is not loopback");
+        }
+    }
+
+    #[tokio::test]
+    async fn ensure_graph_rejects_non_integer_embedding_dim_with_bad_request() {
+        for bad in [json!("abc"), json!(512.5), json!(true), json!([]), json!({}), json!("")] {
+            let body = Ok(Json(json!({"db_path": "g.db", "embedding_dim": bad})));
+            let err = ensure_graph(body).await.expect_err("bogus embedding_dim refused");
+            match err {
+                ApiError::BadRequest(message) => {
+                    assert!(message.contains("embedding_dim"), "{bad}: {message}");
+                }
+                other => panic!("expected BadRequest for {bad}, got {other:?}"),
+            }
         }
     }
 

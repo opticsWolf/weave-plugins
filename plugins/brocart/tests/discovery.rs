@@ -131,7 +131,7 @@ fn a_service_child_publishes_the_same_discovery_record() {
             .expect("record JSON");
     assert_eq!(record["pid"], service.child.id(), "{record}");
     assert_eq!(record["version"], "0.1.0", "{record}");
-    assert_eq!(record["engine_version"], "0.21.1", "{record}");
+    assert_eq!(record["engine_version"], "0.21.2", "{record}");
     let url = record["url"].as_str().expect("record url");
     let address = url.trim_start_matches("http://");
     let answer = harness::http_get(address, "/health").expect("GET service /health");

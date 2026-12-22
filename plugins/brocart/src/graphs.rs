@@ -619,12 +619,41 @@ pub fn call_handle_cancellable(
     client.call(op, params).map_err(|err| format_error(&err))
 }
 
+/// Parse an optional `embedding_dim` control field (integer or decimal integer
+/// string). Absent or `null` keeps the default; anything else is refused.
+pub(crate) fn parse_embedding_dim(value: Option<&Value>) -> Result<Option<i64>, String> {
+    match value {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::Number(number)) => number
+            .as_i64()
+            .map(Some)
+            .ok_or_else(|| format!("invalid embedding_dim {number}: must be an integer")),
+        Some(Value::String(text)) => text
+            .trim()
+            .parse::<i64>()
+            .map(Some)
+            .map_err(|_| format!("invalid embedding_dim {text:?}: must be an integer")),
+        Some(other) => Err(format!("invalid embedding_dim {other}: must be an integer")),
+    }
+}
+
 fn call_job(
     client: &OpHttpClient,
     op: &str,
     params: &Map<String, Value>,
     cancel: &AtomicBool,
 ) -> Result<Value, String> {
+    call_job_with_timeout(client, op, params, cancel, OP_TIMEOUT)
+}
+
+fn call_job_with_timeout(
+    client: &OpHttpClient,
+    op: &str,
+    params: &Map<String, Value>,
+    cancel: &AtomicBool,
+    timeout: Duration,
+) -> Result<Value, String> {
+    let deadline = Instant::now() + timeout;
     let submitted = client
         .request("POST", &format!("/jobs/{op}"), Some(Value::Object(params.clone())))
         .map_err(|err| format_error(&err))?;
@@ -635,6 +664,12 @@ fn call_job(
         .to_string();
     let mut cancel_sent = false;
     loop {
+        if Instant::now() >= deadline {
+            if !cancel_sent {
+                let _ = client.request("POST", &format!("/jobs/{job_id}/cancel"), None);
+            }
+            return Err(format!("{op} job {job_id} timed out after {timeout:?}"));
+        }
         if cancel.load(Ordering::Acquire) && !cancel_sent {
             let _ = client.request("POST", &format!("/jobs/{job_id}/cancel"), None);
             cancel_sent = true;
@@ -655,7 +690,11 @@ fn call_job(
                 let code = error.get("code").and_then(Value::as_str).unwrap_or("FAILED");
                 return Err(format!("{code}: {message}"));
             }
-            _ => std::thread::sleep(Duration::from_millis(50)),
+            "queued" | "running" | "cancelling" => {
+                let remaining = deadline.saturating_duration_since(Instant::now());
+                std::thread::sleep(remaining.min(Duration::from_millis(50)));
+            }
+            other => return Err(format!("{op} job {job_id} reported unknown status {other:?}")),
         }
     }
 }
@@ -826,5 +865,62 @@ mod tests {
             .ensure(GraphOptions::new(missing.to_string_lossy()), false)
             .expect_err("missing graph refused");
         assert!(err.contains("does not exist"), "{err}");
+    }
+
+    fn spawn_job_stub(poll_status: &'static str) -> (String, std::sync::Arc<AtomicBool>, JoinHandle<()>) {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).expect("bind stub");
+        let addr = listener.local_addr().expect("local addr");
+        listener.set_nonblocking(true).expect("nonblocking");
+        let stop = std::sync::Arc::new(AtomicBool::new(false));
+        let stop_thread = std::sync::Arc::clone(&stop);
+        let thread = std::thread::spawn(move || {
+            while !stop_thread.load(Ordering::Acquire) {
+                let Ok((mut stream, _)) = listener.accept() else {
+                    std::thread::sleep(Duration::from_millis(5));
+                    continue;
+                };
+                let _ = stream.set_nonblocking(false);
+                let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
+                let mut buf = [0u8; 4096];
+                let n = stream.read(&mut buf).unwrap_or(0);
+                let req = String::from_utf8_lossy(&buf[..n]);
+                let first_line = req.lines().next().unwrap_or("");
+                let body = if first_line.starts_with("POST /jobs/reembed ") {
+                    json!({"ok": true, "op": "job", "data": {"job": "j1", "status": "queued", "op": "reembed"}})
+                } else if first_line.starts_with("POST /jobs/j1/cancel ") {
+                    json!({"ok": true, "op": "cancel", "data": {"id": "j1", "status": "cancelling"}})
+                } else {
+                    json!({"ok": true, "op": "job", "data": {"id": "j1", "status": poll_status}})
+                };
+                let payload = body.to_string();
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{payload}",
+                    payload.len()
+                );
+                let _ = stream.write_all(resp.as_bytes());
+            }
+        });
+        (format!("http://{addr}"), stop, thread)
+    }
+
+    #[test]
+    fn call_job_times_out_and_rejects_unknown_status() {
+        let (url, stop, thread) = spawn_job_stub("running");
+        let client = OpHttpClient::with_timeout(&url, Duration::from_secs(2)).expect("client");
+        let cancel = AtomicBool::new(false);
+        let err = call_job_with_timeout(&client, "reembed", &Map::new(), &cancel, Duration::from_millis(120))
+            .expect_err("stuck running job must time out");
+        assert!(err.contains("timed out"), "{err}");
+        stop.store(true, Ordering::Release);
+        let _ = thread.join();
+
+        let (url, stop, thread) = spawn_job_stub("mystery");
+        let client = OpHttpClient::with_timeout(&url, Duration::from_secs(2)).expect("client");
+        let err = call_job_with_timeout(&client, "reembed", &Map::new(), &cancel, Duration::from_secs(5))
+            .expect_err("unknown status must fail immediately");
+        assert!(err.contains("unknown status") && err.contains("mystery"), "{err}");
+        stop.store(true, Ordering::Release);
+        let _ = thread.join();
     }
 }

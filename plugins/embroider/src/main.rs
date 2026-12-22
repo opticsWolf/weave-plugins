@@ -393,7 +393,11 @@ struct RunningHost {
 
 /// Bind the loopback listener, configure ONNX Runtime, publish the discovery
 /// record (removed when the returned guard drops), and build the app.
-async fn start_host(options: &Options, token: Option<Arc<str>>) -> Result<RunningHost, String> {
+async fn start_host(
+    options: &Options,
+    token: Option<Arc<str>>,
+    service_mode: bool,
+) -> Result<RunningHost, String> {
     // Once, before the first session: the device policy lives in this call's
     // env (`ORT_DYLIB_PATH`) and the report rides `/health`.
     let report = match configure_onnx_runtime() {
@@ -425,6 +429,7 @@ async fn start_host(options: &Options, token: Option<Arc<str>>) -> Result<Runnin
         bound: address,
         token,
         shutdown,
+        service_mode,
     });
     // One discovery file in both modes: Weave's host does not publish service
     // addresses to other sets yet, so standalone clients and later plugins
@@ -447,7 +452,7 @@ async fn start_host(options: &Options, token: Option<Arc<str>>) -> Result<Runnin
 
 /// Standalone `--listen` mode.
 async fn serve(options: Options, token: Option<Arc<str>>) -> Result<(), String> {
-    let RunningHost { app, listener, address, stop, record } = start_host(&options, token).await?;
+    let RunningHost { app, listener, address, stop, record } = start_host(&options, token, false).await?;
     // Before the first request is served: a host whose parent is already gone
     // must not start taking work.
     if options.token_stdin {
@@ -530,7 +535,7 @@ async fn serve_weave_node(
     token: Option<Arc<str>>,
     out: Arc<Mutex<std::io::Stdout>>,
 ) -> Result<(), String> {
-    let RunningHost { app, listener, address, stop, record } = start_host(&options, token).await?;
+    let RunningHost { app, listener, address, stop, record } = start_host(&options, token, true).await?;
     // The reader answers the host's `describe` with an empty declaration list
     // and watches for `bye` / EOF, the host's clean shutdown signal.
     let shutdown = app.shutdown.clone();

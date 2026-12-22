@@ -65,6 +65,9 @@ pub struct App {
     /// Flips to `true` on `POST /admin/shutdown`, which `main` hands to
     /// `axum::serve` as its graceful-shutdown signal.
     pub shutdown: tokio::sync::watch::Sender<bool>,
+    /// True under `--weave-node`: Weave owns this process's lifetime, so
+    /// `/admin/shutdown` is refused and `bye`/EOF stops it.
+    pub service_mode: bool,
 }
 
 impl App {
@@ -82,6 +85,8 @@ pub enum ApiError {
     Unsupported(String),
     /// The request is malformed or names something unserved (HTTP 400).
     BadRequest(String),
+    /// The request is not allowed in this mode (HTTP 403).
+    Forbidden(String),
     /// The model failed (HTTP 500).
     Internal(String),
     /// No such route (HTTP 404).
@@ -103,6 +108,7 @@ impl IntoResponse for ApiError {
         let (status, message) = match self {
             ApiError::Unsupported(message) => (StatusCode::NOT_IMPLEMENTED, message),
             ApiError::BadRequest(message) => (StatusCode::BAD_REQUEST, message),
+            ApiError::Forbidden(message) => (StatusCode::FORBIDDEN, message),
             ApiError::Internal(message) => (StatusCode::INTERNAL_SERVER_ERROR, message),
             ApiError::NotFound(message) => (StatusCode::NOT_FOUND, message),
         };
@@ -929,12 +935,18 @@ async fn admin_unload(
     })))
 }
 
-async fn admin_shutdown(State(app): State<Arc<App>>) -> Json<Value> {
+async fn admin_shutdown(State(app): State<Arc<App>>) -> Result<Json<Value>, ApiError> {
+    if app.service_mode {
+        return Err(ApiError::Forbidden(
+            "/admin/shutdown is refused in --weave-node service mode: Weave owns the process lifetime"
+                .to_string(),
+        ));
+    }
     // A `watch` keeps the request: a client that shuts the host down never has
     // to know whether the server had polled its shutdown future yet.
     let _ = app.shutdown.send(true);
     eprintln!("embroider: shutdown requested on /admin/shutdown");
-    Json(json!({"ok": true, "shutting_down": true}))
+    Ok(Json(json!({"ok": true, "shutting_down": true})))
 }
 
 // ---------------------------------------------------------------------------
@@ -1101,7 +1113,14 @@ mod tests {
         async fn start_device(token: Option<&str>, device: embroider::DeviceReq) -> TestHost {
             let host = host(device);
             let (pool, _opens) = crate::models::stub_pool(host.clone());
-            TestHost::serve_bound(host, pool, token, false).await
+            TestHost::serve_bound(host, pool, token, false, false).await
+        }
+
+        /// A host running in `--weave-node` service mode.
+        async fn start_service() -> TestHost {
+            let host = host(embroider::DeviceReq::Cpu);
+            let (pool, _opens) = crate::models::stub_pool(host.clone());
+            TestHost::serve_bound(host, pool, None, false, true).await
         }
 
         /// A host whose router reports a non-loopback bind (Decision #1: a
@@ -1109,7 +1128,7 @@ mod tests {
         async fn start_exposed(token: Option<&str>) -> TestHost {
             let host = host(embroider::DeviceReq::Cpu);
             let (pool, _opens) = crate::models::stub_pool(host.clone());
-            TestHost::serve_bound(host, pool, token, true).await
+            TestHost::serve_bound(host, pool, token, true, false).await
         }
 
         /// A host whose stub embed/vision sessions return small deterministic
@@ -1126,10 +1145,16 @@ mod tests {
                     })
                 }),
             );
-            TestHost::serve_bound(host, pool, None, false).await
+            TestHost::serve_bound(host, pool, None, false, false).await
         }
 
-        async fn serve_bound(host: Host, pool: Pool, token: Option<&str>, exposed: bool) -> TestHost {
+        async fn serve_bound(
+            host: Host,
+            pool: Pool,
+            token: Option<&str>,
+            exposed: bool,
+            service_mode: bool,
+        ) -> TestHost {
             let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0)).await.expect("bind");
             let address = listener.local_addr().expect("the bound address");
             let (shutdown, mut stop) = tokio::sync::watch::channel(false);
@@ -1144,6 +1169,7 @@ mod tests {
                 bound,
                 token: token.map(Arc::from),
                 shutdown,
+                service_mode,
             });
             let router = router(Arc::clone(&app));
             let task = tokio::spawn(async move {
@@ -2052,6 +2078,26 @@ mod tests {
             assert_eq!(answer.status, 401, "{header} must not open the admin routes: {}", answer.body);
             assert_eq!(answer.json()["error"]["type"], "auth_required", "{header}");
         }
+    }
+
+    #[tokio::test]
+    async fn admin_shutdown_is_refused_in_service_mode_and_allowed_standalone() {
+        let service = TestHost::start_service().await;
+        let refused = service.post("/admin/shutdown", "{}").await;
+        assert_eq!(refused.status, 403, "{}", refused.body);
+        assert!(
+            refused.json()["error"].as_str().unwrap_or_default().contains("service mode"),
+            "{}",
+            refused.body
+        );
+        assert!(!*service.app.shutdown.borrow(), "service mode must not trigger shutdown");
+
+        let standalone = TestHost::start(None).await;
+        let ok = standalone.post("/admin/shutdown", "{}").await;
+        assert_eq!(ok.status, 200, "{}", ok.body);
+        assert_eq!(ok.json()["ok"], true, "{}", ok.body);
+        assert_eq!(ok.json()["shutting_down"], true, "{}", ok.body);
+        assert!(*standalone.app.shutdown.borrow(), "standalone mode triggers shutdown");
     }
 
     #[test]

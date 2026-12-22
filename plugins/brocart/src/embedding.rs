@@ -134,7 +134,7 @@ fn cached_len() -> usize {
     cache().lock().unwrap_or_else(|err| err.into_inner()).len()
 }
 
-/// Invalidate every cached endpoint (host restart or a broken connection).
+/// Invalidate every cached endpoint (called when the discovered host identity changes).
 pub fn invalidate_cache() {
     cache().lock().unwrap_or_else(|err| err.into_inner()).clear();
 }
@@ -173,7 +173,6 @@ pub fn acquire_view(host_url: &str, model_id: &str, dim: Option<i64>) -> Result<
     let answer = match http::post(&format!("{host}/admin/load"), &request, ADMIN_TIMEOUT) {
         Ok(answer) => answer,
         Err(err) => {
-            invalidate_cache();
             return Err(ViewError::Failed(format!("POST {host}/admin/load failed: {err}")));
         }
     };
@@ -245,8 +244,6 @@ fn release_pin(key: &ViewKey) {
         }
     };
     if let Err(err) = http::post(&format!("{host}/admin/unload"), &body, ADMIN_TIMEOUT) {
-        // The host restarted or died: cached endpoints are stale.
-        invalidate_cache();
         eprintln!("brocart: cannot unload embroider view at {host}: {err}");
     }
 }
@@ -353,8 +350,15 @@ mod tests {
         assert!(message.contains(EMBROIDER_BIN_ENV), "{message}");
     }
 
+    fn test_cache_lock() -> &'static Mutex<()> {
+        static LOCK: Mutex<()> = Mutex::new(());
+        &LOCK
+    }
+
     #[test]
     fn cached_view_keys_are_refcounted_and_invalidate_clears_them() {
+        let _guard = test_cache_lock().lock().unwrap_or_else(|err| err.into_inner());
+        invalidate_cache();
         // A cached entry can be exercised without a host: the second acquire
         // of a key whose refcount is already positive never calls /admin/load.
         cache().lock().unwrap_or_else(|err| err.into_inner()).insert(
@@ -370,12 +374,68 @@ mod tests {
         assert_eq!(cached_len(), 1);
         invalidate_cache();
         assert_eq!(cached_len(), 0);
+    }
 
-        // An unreachable host is a failed lane (never an optional lane) and
-        // leaves no stale endpoint behind.
+    #[test]
+    fn transport_errors_do_not_wipe_other_live_pins_and_host_change_clears_them() {
+        let _guard = test_cache_lock().lock().unwrap_or_else(|err| err.into_inner());
+        invalidate_cache();
+        let live_key: ViewKey = ("http://127.0.0.1:2".to_string(), "live".to_string(), Some(512));
+        let dying_key: ViewKey = ("http://127.0.0.1:1".to_string(), "dying".to_string(), Some(256));
+        {
+            let mut guard = cache().lock().unwrap_or_else(|err| err.into_inner());
+            guard.insert(
+                live_key.clone(),
+                CachedView {
+                    endpoint: "http://127.0.0.1:2/views/live-1/v1".to_string(),
+                    handle_id: Some("live-1".to_string()),
+                    refs: 1,
+                },
+            );
+            guard.insert(
+                dying_key.clone(),
+                CachedView {
+                    endpoint: "http://127.0.0.1:1/views/dying-1/v1".to_string(),
+                    handle_id: Some("dying-1".to_string()),
+                    refs: 1,
+                },
+            );
+        }
+
+        // A failed /admin/load must not wipe unrelated live pins.
         let err = acquire_view("http://127.0.0.1:1", "google/embeddinggemma-2", Some(512))
             .expect_err("nothing listens on port 1");
         assert!(matches!(err, ViewError::Failed(_)), "{err:?}");
-        assert_eq!(cached_len(), 0);
+        assert!(
+            cache().lock().unwrap_or_else(|err| err.into_inner()).contains_key(&live_key),
+            "load transport error must keep other live pins"
+        );
+
+        // A failed /admin/unload removes only the released key and keeps live pins.
+        release_pin(&dying_key);
+        let guard = cache().lock().unwrap_or_else(|err| err.into_inner());
+        assert!(!guard.contains_key(&dying_key));
+        assert!(guard.contains_key(&live_key), "unload transport error must keep other live pins");
+        drop(guard);
+
+        // A host identity change in note_host() does clear the cache.
+        note_host(&discovery::ServiceRecord {
+            url: "http://127.0.0.1:2".to_string(),
+            pid: 100,
+            version: "0.1.0".to_string(),
+            engine_version: None,
+            ort_version: None,
+            started_at: 1,
+        });
+        assert_eq!(cached_len(), 1, "first host observation keeps existing cache");
+        note_host(&discovery::ServiceRecord {
+            url: "http://127.0.0.1:2".to_string(),
+            pid: 101,
+            version: "0.1.0".to_string(),
+            engine_version: None,
+            ort_version: None,
+            started_at: 2,
+        });
+        assert_eq!(cached_len(), 0, "changed host identity clears cached endpoints");
     }
 }
