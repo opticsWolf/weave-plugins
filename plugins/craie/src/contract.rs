@@ -169,7 +169,7 @@ pub fn try_generate() -> Result<Json, String> {
         "access": {
             "read": "Runs concurrently with every other call on the project.",
             "write": "Serialized per project with other writes and reindexes; never blocks reads.",
-            "reindex": "Serialized like write, on a worker; reports progress and returns as soon as it is cancelled.",
+            "reindex": "Serialized like write, on a tracked worker; reports progress (serve mode) and returns -32800 promptly when cancelled. A cancel before the worker acquires the write lock skips the build; once CodeRadar starts building (or computing embeddings), the background worker finishes and publishes atomically under its write lock and is joined within the shutdown budget.",
             "meta": "Touches no project.",
         },
         "errors": {

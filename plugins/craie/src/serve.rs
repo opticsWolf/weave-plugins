@@ -140,18 +140,14 @@ pub fn serve_on(registry: &'static Registry, root: PathBuf, input: impl BufRead,
     for flag in calls.lock().unwrap_or_else(|e| e.into_inner()).values() {
         flag.store(true, Ordering::Release);
     }
+    // Share a single shutdown deadline across RPC threads, tracked
+    // craie-reindex workers, and project teardown.
     let deadline = Instant::now() + SHUTDOWN_JOIN;
-    while threads.iter().any(|thread| !thread.is_finished()) && Instant::now() < deadline {
-        std::thread::sleep(Duration::from_millis(10));
-    }
-    let unfinished = threads.iter().filter(|thread| !thread.is_finished()).count();
+    let unfinished = plugin_common::service::join_workers_until(threads, deadline);
     if unfinished > 0 {
         eprintln!("craie: {unfinished} call(s) still running after {SHUTDOWN_JOIN:?}");
     }
-    for thread in threads.into_iter().filter(|thread| thread.is_finished()) {
-        let _ = thread.join();
-    }
-    let busy = registry.shutdown_all(SHUTDOWN_JOIN);
+    let busy = registry.shutdown_until(deadline);
     if !busy.is_empty() {
         eprintln!("craie: {} project(s) still in use at shutdown", busy.len());
     }

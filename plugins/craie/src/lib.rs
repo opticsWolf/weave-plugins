@@ -11,7 +11,8 @@
 //! | `craie serve --root <repo>` | standalone Silk, scripts | the same `craie.*` methods as JSON-RPC 2.0 over stdio |
 //!
 //! - [`registry`]: one loaded `coderadar::api::Project` per root, refcounted
-//!   handles and safe idle eviction;
+//!   handles, code-database leases and safe idle eviction;
+//! - [`lease`]: optional `okf serve` code-database lease lifecycle;
 //! - [`rpc`]: the `craie.*` method table both modes and the kinds share;
 //! - [`kinds`]: the node kinds on `weave-declaration-2`;
 //! - [`contract`]: `contract/craie-rpc-1.json`, generated from the table;
@@ -21,6 +22,7 @@
 pub mod contract;
 pub mod embed;
 pub mod kinds;
+pub mod lease;
 pub mod registry;
 pub mod rpc;
 pub mod serve;

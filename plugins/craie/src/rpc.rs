@@ -457,7 +457,7 @@ static METHODS: LazyLock<Vec<Method>> = LazyLock::new(|| {
             Row,
             reindex,
             ReindexParams,
-            "Rebuild or refresh the index; reports progress and honours cancellation."
+            "Rebuild or refresh the index; reports progress, returns -32800 promptly on cancel while an already-started build finishes under its write lock."
         ),
         api!(
             "craie.compute_embeddings",
@@ -465,8 +465,8 @@ static METHODS: LazyLock<Vec<Method>> = LazyLock::new(|| {
             Row,
             compute_embeddings,
             ComputeEmbeddingsParams,
-            "Compute and store embeddings (over embroider's HTTP lane when configured).",
-            hints = [("model_name", "string")]
+            "Compute and store embeddings (over embroider's HTTP lane when configured); returns -32800 promptly on cancel while an already-started run finishes under its write lock."
+            , hints = [("model_name", "string")]
         ),
         // ── Mutations (dry_run defaults to true; session_id flows into provenance) ──
         api!(
@@ -650,7 +650,7 @@ pub fn dispatch(
             }
             (method.call)(handle.project(), params).map_err(api_error)
         }
-        Access::Reindex => run_long(method, handle, params, host),
+        Access::Reindex => run_long(registry, method, handle, params, host),
     }
 }
 
@@ -659,9 +659,10 @@ enum Event {
     Done(Result<Json, String>),
 }
 
-/// Run a reindex-class call on a worker holding its own handle, forwarding
-/// progress and returning early on cancellation.
+/// Run a reindex-class call on a tracked worker holding its own handle,
+/// forwarding progress and returning early on cancellation.
 fn run_long(
+    registry: &Registry,
     method: &'static Method,
     handle: registry::Handle,
     params: Json,
@@ -670,14 +671,18 @@ fn run_long(
     let stop = Arc::new(AtomicBool::new(false));
     let (tx, rx) = mpsc::channel::<Event>();
     let worker_stop = Arc::clone(&stop);
+    let label = if method.name == "craie.compute_embeddings" { "embedding" } else { "indexing" };
     host.progress(0.0, "waiting for the project's write lock");
     let spawned = std::thread::Builder::new().name("craie-reindex".to_string()).spawn(move || {
         let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            if worker_stop.load(Ordering::Acquire) {
+                return None;
+            }
             let _write = handle.write();
             if worker_stop.load(Ordering::Acquire) {
                 return None;
             }
-            let _ = tx.send(Event::Progress(0.1, "indexing"));
+            let _ = tx.send(Event::Progress(0.1, label));
             Some((method.call)(handle.project(), params))
         }));
         let result = match result {
@@ -687,9 +692,13 @@ fn run_long(
         };
         let _ = tx.send(Event::Done(result));
     });
-    if let Err(err) = spawned {
-        return Err(error(INTERNAL_ERROR, format!("cannot start the {} worker: {err}", method.name)));
-    }
+    let worker = match spawned {
+        Ok(worker) => worker,
+        Err(err) => {
+            return Err(error(INTERNAL_ERROR, format!("cannot start the {} worker: {err}", method.name)));
+        }
+    };
+    registry.track_worker(Arc::clone(&stop), worker);
     loop {
         match rx.recv_timeout(Duration::from_millis(25)) {
             Ok(Event::Progress(done, message)) => host.progress(done, message),

@@ -261,6 +261,15 @@ fn send_rpc_result(out: &Out, id: u64, result: Result<Json, Json>) {
 /// `plugin.release_all()`, so the caller can stop its HTTP host and remove the
 /// discovery record cleanly.
 pub fn run(plugin: &'static Plugin, config: ServiceConfig) -> Result<(), String> {
+    run_with_shutdown_deadline(plugin, config).0
+}
+
+/// Like [`run`], also returning the shutdown deadline shared by the service
+/// loop's worker join so callers can finish tearing down within one budget.
+pub fn run_with_shutdown_deadline(
+    plugin: &'static Plugin,
+    config: ServiceConfig,
+) -> (Result<(), String>, Instant) {
     let out: Out = Arc::new(Mutex::new(protocol_out()));
     if let Some(n) = std::env::var("WEAVE_NODE_THREADS").ok().and_then(|t| t.parse::<usize>().ok()) {
         weave_node::set_threads(n);
@@ -275,7 +284,7 @@ pub fn run(plugin: &'static Plugin, config: ServiceConfig) -> Result<(), String>
         "contracts": contracts,
     });
     if !send(&out, &hello, &[]) {
-        return Ok(());
+        return (Ok(()), Instant::now() + SHUTDOWN_JOIN_TIMEOUT);
     }
 
     let cancel = Arc::new(AtomicBool::new(false));
@@ -532,7 +541,8 @@ pub fn run(plugin: &'static Plugin, config: ServiceConfig) -> Result<(), String>
     }
     let mut workers = std::mem::take(&mut *rpc_threads.lock().unwrap_or_else(|e| e.into_inner()));
     workers.extend(std::mem::take(&mut *detached_threads.lock().unwrap_or_else(|e| e.into_inner())));
-    let unfinished = join_workers_bounded(workers, SHUTDOWN_JOIN_TIMEOUT);
+    let deadline = Instant::now() + SHUTDOWN_JOIN_TIMEOUT;
+    let unfinished = join_workers_until(workers, deadline);
     if unfinished > 0 {
         eprintln!(
             "plugin-common: {unfinished} worker thread(s) still running after shutdown timeout ({SHUTDOWN_JOIN_TIMEOUT:?})"
@@ -540,14 +550,14 @@ pub fn run(plugin: &'static Plugin, config: ServiceConfig) -> Result<(), String>
     }
     plugin.release_all();
     let _ = out.lock().map(|mut w| w.flush());
-    Ok(())
+    (Ok(()), deadline)
 }
 
 /// Overall budget for joining in-flight RPC and detached worker threads on `bye`/EOF.
-const SHUTDOWN_JOIN_TIMEOUT: Duration = Duration::from_secs(10);
+pub const SHUTDOWN_JOIN_TIMEOUT: Duration = Duration::from_secs(10);
 
-fn join_workers_bounded(threads: Vec<std::thread::JoinHandle<()>>, timeout: Duration) -> usize {
-    let deadline = Instant::now() + timeout;
+/// Poll and join *threads* until *deadline*, returning how many are still running.
+pub fn join_workers_until(threads: Vec<std::thread::JoinHandle<()>>, deadline: Instant) -> usize {
     let mut pending = threads;
     while !pending.is_empty() {
         let mut still_running = Vec::new();
@@ -616,14 +626,14 @@ mod tests {
     use super::*;
 
     #[test]
-    fn join_workers_bounded_returns_after_timeout_and_joins_finished_threads() {
+    fn join_workers_until_returns_after_deadline_and_joins_finished_threads() {
         let fast = std::thread::spawn(|| {});
         let (tx, rx) = mpsc::channel::<()>();
         let slow = std::thread::spawn(move || {
             let _ = rx.recv_timeout(Duration::from_secs(5));
         });
         let start = Instant::now();
-        let unfinished = join_workers_bounded(vec![fast, slow], Duration::from_millis(80));
+        let unfinished = join_workers_until(vec![fast, slow], Instant::now() + Duration::from_millis(80));
         assert_eq!(unfinished, 1, "only the hung worker should remain");
         assert!(start.elapsed() < Duration::from_secs(2), "join must not wait for the slow worker");
         let _ = tx.send(());

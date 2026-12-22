@@ -227,3 +227,165 @@ fn eviction_under_load_never_drops_a_project_in_use() {
     registry.shutdown_all(Duration::from_secs(10));
     assert!(registry.is_empty());
 }
+
+#[test]
+fn cancelled_reindex_worker_is_tracked_and_joined_on_shutdown() {
+    let fixture = Fixture::new();
+    let root = fixture.root();
+    let registry = registry(Duration::from_secs(600));
+    let never = AtomicBool::new(false);
+    dispatch(registry, "craie.status", &json!({}), Some(&root), &mut FlagHost(&never)).unwrap();
+
+    let in_hook = Arc::new(AtomicBool::new(false));
+    let flag = Arc::clone(&in_hook);
+    coderadar::test_hooks::on_reindex_before_publish(&root, move || {
+        flag.store(true, Ordering::SeqCst);
+        thread::sleep(Duration::from_millis(600));
+    });
+    let cancel = Arc::new(AtomicBool::new(false));
+    let (worker_cancel, worker_root) = (Arc::clone(&cancel), root.clone());
+    let caller = thread::spawn(move || {
+        let mut host = Recorder { cancel: worker_cancel, progress: Vec::new() };
+        dispatch(registry, "craie.reindex", &json!({"full": true}), Some(&worker_root), &mut host)
+    });
+    let deadline = Instant::now() + Duration::from_secs(60);
+    while !in_hook.load(Ordering::SeqCst) {
+        assert!(Instant::now() < deadline, "reindex never reached its publish hook");
+        thread::sleep(Duration::from_millis(5));
+    }
+    cancel.store(true, Ordering::Release);
+    let error = caller.join().unwrap().expect_err("cancelled reindex errors");
+    assert_eq!(error["code"], CANCELLED, "{error}");
+    assert_eq!(registry.worker_count(), 1, "cancelled reindex worker must remain tracked");
+
+    // Shutdown joins the tracked worker and drops the project cleanly within one budget.
+    let started = Instant::now();
+    let busy = registry.shutdown_all(Duration::from_secs(5));
+    let elapsed = started.elapsed();
+    coderadar::test_hooks::clear_root(&root);
+    assert!(busy.is_empty(), "expected no busy roots after shutdown, got {busy:?}");
+    assert_eq!(registry.worker_count(), 0, "worker must be joined at shutdown");
+    assert!(registry.is_empty(), "registry must be empty after shutdown");
+    assert!(elapsed < Duration::from_secs(5), "shutdown exceeded budget: {elapsed:?}");
+}
+
+#[test]
+fn code_database_lease_acquires_renews_and_releases_on_eviction() {
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
+    use std::sync::Mutex;
+
+    let fixture = Fixture::new();
+    let root = fixture.root();
+    let db_path = root.join("okfgraph.db");
+    let token_path = root.join("okfgraph.db.serve.token");
+    std::fs::write(&token_path, "secret-lease-token\n").unwrap();
+
+    let events: Arc<Mutex<Vec<(String, String)>>> = Arc::new(Mutex::new(Vec::new()));
+    let authed_ok = Arc::new(AtomicBool::new(true));
+    let stop = Arc::new(AtomicBool::new(false));
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+
+    let (srv_events, srv_auth, srv_stop, srv_db) =
+        (Arc::clone(&events), Arc::clone(&authed_ok), Arc::clone(&stop), db_path.clone());
+    let server = thread::spawn(move || {
+        while !srv_stop.load(Ordering::Acquire) {
+            match listener.accept() {
+                Ok((mut stream, _)) => {
+                    let _ = stream.set_read_timeout(Some(Duration::from_secs(1)));
+                    let mut buf = [0u8; 4096];
+                    let n = stream.read(&mut buf).unwrap_or(0);
+                    let raw = String::from_utf8_lossy(&buf[..n]).into_owned();
+                    let first = raw.lines().next().unwrap_or("");
+                    let mut parts = first.split_whitespace();
+                    let method = parts.next().unwrap_or("").to_string();
+                    let path = parts.next().unwrap_or("").to_string();
+                    if path != "/health"
+                        && !raw.to_ascii_lowercase().contains("authorization: bearer secret-lease-token")
+                    {
+                        srv_auth.store(false, Ordering::SeqCst);
+                    }
+                    let body = match (method.as_str(), path.as_str()) {
+                        ("GET", "/health") => json!({"ok": true, "data": {"db_path": srv_db}}),
+                        ("POST", "/leases") => {
+                            srv_events.lock().unwrap().push((method, path));
+                            json!({"ok": true, "data": {"lease_id": "lease-1", "ttl": 0.15}})
+                        }
+                        ("POST", "/leases/lease-1/renew") => {
+                            srv_events.lock().unwrap().push((method, path));
+                            json!({"ok": true, "data": {"lease_id": "lease-1", "ttl": 0.15}})
+                        }
+                        ("DELETE", "/leases/lease-1") => {
+                            srv_events.lock().unwrap().push((method, path));
+                            json!({"ok": true, "data": {"lease_id": "lease-1", "released": true}})
+                        }
+                        _ => json!({"ok": false, "error": {"code": "BAD_VALUE", "message": path}}),
+                    };
+                    let body = body.to_string();
+                    let resp = format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                        body.len()
+                    );
+                    let _ = stream.write_all(resp.as_bytes());
+                }
+                Err(err) if err.kind() == std::io::ErrorKind::WouldBlock => {
+                    thread::sleep(Duration::from_millis(5));
+                }
+                Err(_) => break,
+            }
+        }
+    });
+
+    std::fs::write(root.join(".coderadar.toml"), "[okfgraph]\nenabled = true\ndb_path = \"okfgraph.db\"\n")
+        .unwrap();
+    std::fs::write(
+        root.join("okfgraph.db.serve.json"),
+        json!({"pid": std::process::id(), "url": url}).to_string(),
+    )
+    .unwrap();
+
+    let reg = registry(Duration::ZERO);
+    reg.set_lease_renew(Duration::from_millis(40));
+    let handle = reg.acquire(&root).expect("acquire with okf serve stub");
+    // Wait for at least one renewal while the handle stays active.
+    let deadline = Instant::now() + Duration::from_secs(3);
+    while Instant::now() < deadline {
+        let renewed = events.lock().unwrap().iter().any(|(m, p)| m == "POST" && p == "/leases/lease-1/renew");
+        if renewed {
+            break;
+        }
+        thread::sleep(Duration::from_millis(10));
+    }
+    drop(handle);
+    assert_eq!(reg.sweep(), 1, "project should evict when idle");
+
+    stop.store(true, Ordering::Release);
+    server.join().unwrap();
+
+    assert!(authed_ok.load(Ordering::SeqCst), "lease requests must carry the bearer token");
+    let recorded = events.lock().unwrap().clone();
+    assert_eq!(recorded.first(), Some(&("POST".to_string(), "/leases".to_string())), "{recorded:?}");
+    assert!(
+        recorded.iter().any(|(m, p)| m == "POST" && p == "/leases/lease-1/renew"),
+        "expected at least one renew: {recorded:?}"
+    );
+    assert_eq!(
+        recorded.last(),
+        Some(&("DELETE".to_string(), "/leases/lease-1".to_string())),
+        "expected explicit DELETE on eviction: {recorded:?}"
+    );
+
+    // Offline / unreachable server must remain a clean no-op.
+    let offline = Fixture::new();
+    std::fs::write(
+        offline.root().join(".coderadar.toml"),
+        "[okfgraph]\nenabled = true\ndb_path = \"okfgraph.db\"\n",
+    )
+    .unwrap();
+    let offline_reg = registry(Duration::ZERO);
+    let offline_handle = offline_reg.acquire(&offline.root()).expect("offline repo still loads");
+    drop(offline_handle);
+    assert_eq!(offline_reg.sweep(), 1);
+}

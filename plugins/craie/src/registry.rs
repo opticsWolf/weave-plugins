@@ -28,6 +28,8 @@ use std::time::{Duration, Instant};
 use coderadar::api::{Project, ReindexParams};
 use serde_json::{json, Value as Json};
 
+use crate::lease::{self, CodeDbLease};
+
 /// Default idle time before an unused project is dropped (§10.2).
 pub const DEFAULT_IDLE: Duration = Duration::from_secs(600);
 
@@ -62,6 +64,7 @@ pub struct Loaded {
     project: Project,
     embedding_endpoint: Option<String>,
     watcher: Mutex<Option<Watcher>>,
+    lease: Mutex<Option<CodeDbLease>>,
 }
 
 impl Loaded {
@@ -70,6 +73,19 @@ impl Loaded {
         if let Some(watcher) = watcher {
             watcher.stop();
         }
+    }
+
+    fn release_lease(&self) {
+        let lease = lock(&self.lease).take();
+        if let Some(lease) = lease {
+            lease.release();
+        }
+    }
+}
+
+impl Drop for Loaded {
+    fn drop(&mut self) {
+        self.release_lease();
     }
 }
 
@@ -88,8 +104,8 @@ impl Entry {
         *lock(&self.last_used) = Instant::now();
     }
 
-    /// Stop the watcher, wait for pending writes, then drop the project.
-    /// Returns whether a project was loaded.
+    /// Stop the watcher, wait for pending writes, release the code-database
+    /// lease, then drop the project. Returns whether a project was loaded.
     fn shutdown(&self) -> bool {
         let loaded = lock(&self.loaded).take();
         let Some(loaded) = loaded else {
@@ -97,6 +113,7 @@ impl Entry {
         };
         loaded.stop_watcher();
         let _pending_writes = lock(&self.write);
+        loaded.release_lease();
         drop(loaded);
         true
     }
@@ -168,8 +185,10 @@ impl Drop for PendingUse {
 pub struct Registry {
     entries: Mutex<HashMap<String, Arc<Entry>>>,
     idle_ms: AtomicU64,
+    lease_renew_ms: AtomicU64,
     watch: bool,
     closing: AtomicBool,
+    workers: Mutex<Vec<(Arc<AtomicBool>, JoinHandle<()>)>>,
     opener: Box<Opener>,
     stats: Arc<Stats>,
 }
@@ -180,8 +199,12 @@ impl Registry {
         Registry {
             entries: Mutex::new(HashMap::new()),
             idle_ms: AtomicU64::new(idle.as_millis().min(u128::from(u64::MAX)) as u64),
+            lease_renew_ms: AtomicU64::new(
+                lease::DEFAULT_LEASE_RENEW.as_millis().min(u128::from(u64::MAX)) as u64
+            ),
             watch,
             closing: AtomicBool::new(false),
+            workers: Mutex::new(Vec::new()),
             opener,
             stats: Arc::new(Stats::default()),
         }
@@ -198,6 +221,42 @@ impl Registry {
 
     pub fn set_idle(&self, idle: Duration) {
         self.idle_ms.store(idle.as_millis().min(u128::from(u64::MAX)) as u64, Ordering::Relaxed);
+    }
+
+    /// Upper bound on the code-database lease renewal interval (default 20 s).
+    pub fn lease_renew(&self) -> Duration {
+        Duration::from_millis(self.lease_renew_ms.load(Ordering::Relaxed))
+    }
+
+    /// Override the lease renewal cap (primarily for tests).
+    pub fn set_lease_renew(&self, interval: Duration) {
+        self.lease_renew_ms.store(interval.as_millis().min(u128::from(u64::MAX)) as u64, Ordering::Relaxed);
+    }
+
+    /// Track a background worker (e.g. `craie-reindex`) so shutdown can
+    /// signal and join it within a single bounded budget.
+    pub fn track_worker(&self, stop: Arc<AtomicBool>, handle: JoinHandle<()>) {
+        let mut workers = lock(&self.workers);
+        workers.retain(|(_, existing)| !existing.is_finished());
+        workers.push((stop, handle));
+    }
+
+    /// Number of tracked background workers that have not finished yet.
+    pub fn worker_count(&self) -> usize {
+        let mut workers = lock(&self.workers);
+        workers.retain(|(_, existing)| !existing.is_finished());
+        workers.len()
+    }
+
+    /// Signal all tracked background workers to stop and join them up to *deadline*.
+    pub fn join_workers_until(&self, deadline: Instant) -> usize {
+        let entries = std::mem::take(&mut *lock(&self.workers));
+        let mut handles = Vec::with_capacity(entries.len());
+        for (stop, handle) in entries {
+            stop.store(true, Ordering::Release);
+            handles.push(handle);
+        }
+        plugin_common::service::join_workers_until(handles, deadline)
     }
 
     pub fn stats(&self) -> &Stats {
@@ -239,10 +298,12 @@ impl Registry {
                 Some(loaded) => Arc::clone(loaded),
                 None => {
                     let opened = (self.opener)(&entry.root)?;
+                    let lease = CodeDbLease::acquire(&entry.root, self.lease_renew());
                     let loaded = Arc::new(Loaded {
                         project: opened.project,
                         embedding_endpoint: opened.embedding_endpoint,
                         watcher: Mutex::new(None),
+                        lease: Mutex::new(lease),
                     });
                     if self.watch {
                         match Watcher::start(
@@ -308,11 +369,20 @@ impl Registry {
         dropped
     }
 
-    /// Refuse new work, wait (bounded) for users to finish and drop every
-    /// project. Returns the roots still in use when the wait ran out.
+    /// Refuse new work, signal and join tracked workers, wait (bounded) for
+    /// users to finish and drop every project. Returns the roots still in use
+    /// when the wait ran out.
     pub fn shutdown_all(&self, timeout: Duration) -> Vec<PathBuf> {
+        self.shutdown_until(Instant::now() + timeout)
+    }
+
+    /// Like [`Registry::shutdown_all`], sharing an existing shutdown *deadline*.
+    pub fn shutdown_until(&self, deadline: Instant) -> Vec<PathBuf> {
         self.closing.store(true, Ordering::SeqCst);
-        let deadline = Instant::now() + timeout;
+        let unfinished = self.join_workers_until(deadline);
+        if unfinished > 0 {
+            eprintln!("craie: {unfinished} background worker(s) still running at shutdown deadline");
+        }
         loop {
             self.sweep_with(Duration::ZERO);
             let busy: Vec<PathBuf> = lock(&self.entries).values().map(|entry| entry.root.clone()).collect();

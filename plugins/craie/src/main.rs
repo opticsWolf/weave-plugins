@@ -139,7 +139,7 @@ fn main() -> ExitCode {
         Mode::WeaveNode => {
             let registry = registry::init(options.idle, options.watch);
             registry::start_sweeper(registry);
-            let result = plugin_common::service::run(
+            let (result, shutdown_deadline) = plugin_common::service::run_with_shutdown_deadline(
                 &craie::kinds::WEAVE_NODES,
                 plugin_common::service::ServiceConfig {
                     contracts: "{\"craie-rpc\": \"1\"}",
@@ -147,9 +147,10 @@ fn main() -> ExitCode {
                     detach: Some(craie::kinds::detach),
                 },
             );
-            // `service::run` cancels and joins RPC and detached workers
-            // first; now stop watchers, wait for writes and drop projects.
-            let busy = registry.shutdown_all(Duration::from_secs(10));
+            // `service::run_with_shutdown_deadline` cancels and joins RPC and
+            // detached workers first; share the remaining deadline with
+            // tracked reindex workers, watchers, lease release, and drops.
+            let busy = registry.shutdown_until(shutdown_deadline);
             if !busy.is_empty() {
                 eprintln!("craie: {} project(s) still in use at shutdown", busy.len());
             }
