@@ -14,7 +14,7 @@ fn standalone_health_discovery_loopback_guard_and_clean_shutdown() {
     let health = host.get("/health").json();
     assert_eq!(health["ok"], true, "{health}");
     assert_eq!(health["engine"], "brocart", "{health}");
-    assert_eq!(health["crate_version"], "0.1.1", "{health}");
+    assert_eq!(health["crate_version"], "0.1.2", "{health}");
     assert_eq!(health["okfgraph_version"], "0.21.3", "{health}");
     assert_eq!(health["exposed"], false, "{health}");
     assert_eq!(health["graphs"], json!([]), "{health}");
@@ -22,7 +22,7 @@ fn standalone_health_discovery_loopback_guard_and_clean_shutdown() {
     let record = host.discovery().expect("brocart discovery record");
     assert_eq!(record["pid"], host.pid, "{record}");
     assert_eq!(record["url"], host.url, "{record}");
-    assert_eq!(record["version"], "0.1.1", "{record}");
+    assert_eq!(record["version"], "0.1.2", "{record}");
     assert_eq!(record["engine_version"], "0.21.3", "{record}");
 
     let graphs = host.get("/graphs").json();

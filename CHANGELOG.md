@@ -5,8 +5,12 @@ described in `RELEASING.md`.
 
 ## Unreleased
 
-### Brocart
+## 2026-12-23 — Brocart 0.1.2
 
+### Brocart 0.1.2 — `brocart-v0.1.2`
+
+- Supersedes `brocart-v0.1.0` and `brocart-v0.1.1`, which have no release
+  archives; both tags stay at their original commits.
 - Exports the graph engine's symbols from the `brocart` binary, so Ladybug's
   `vector` and `fts` extensions load on Linux and macOS. Before this every
   graph open failed there with an undefined-symbol error.

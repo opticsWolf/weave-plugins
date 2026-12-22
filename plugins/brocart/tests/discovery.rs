@@ -130,7 +130,7 @@ fn a_service_child_publishes_the_same_discovery_record() {
         serde_json::from_str(&std::fs::read_to_string(&record_path).expect("service publishes brocart.json"))
             .expect("record JSON");
     assert_eq!(record["pid"], service.child.id(), "{record}");
-    assert_eq!(record["version"], "0.1.1", "{record}");
+    assert_eq!(record["version"], "0.1.2", "{record}");
     assert_eq!(record["engine_version"], "0.21.3", "{record}");
     let url = record["url"].as_str().expect("record url");
     let address = url.trim_start_matches("http://");

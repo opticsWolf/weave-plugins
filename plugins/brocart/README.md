@@ -1,7 +1,7 @@
 # Brocart (`opticswolf/brocart`)
 
 Brocart is the OKFgraph knowledge-graph plugin (D12, §10.8): package
-`brocart-plugin`, binary `brocart`, plugin set version `0.1.1`, RPC namespace
+`brocart-plugin`, binary `brocart`, plugin set version `0.1.2`, RPC namespace
 `brocart.*`.
 
 It owns one `okf serve`-equivalent OKFgraph server per open graph (database

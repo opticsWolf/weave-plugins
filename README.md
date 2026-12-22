@@ -34,7 +34,7 @@ and `--idle-exit` as `okf serve` runs them), configures each graph's text,
 image and rerank lanes through OKFgraph's typed `embed::http` API, and serves
 the `brocart.*` node kinds and RPC methods. The Brocart node kinds moved out
 of Silk under `brocart.*`; Silk keeps `okf_tools` and calls the plugin over
-RPC. Brocart's `weave-plugin.toml` is version `0.1.1`.
+RPC. Brocart's `weave-plugin.toml` is version `0.1.2`.
 
 ## Releases
 
@@ -48,9 +48,9 @@ with OKFgraph 0.21.3:
 | Bobine | 0.2.0 | `bobine-v0.2.0` |
 | Brocart | 0.1.0 | `brocart-v0.1.0` |
 
-Brocart 0.1.1 (`brocart-v0.1.1`) is a follow-up patch release that supersedes
-`brocart-v0.1.0` with test-suite fixes; the `brocart-v0.1.0` tag remains at its
-original commit. See `CHANGELOG.md` for release notes and `RELEASING.md` for
+Brocart 0.1.2 (`brocart-v0.1.2`) is a follow-up patch release that supersedes
+`brocart-v0.1.0` and `brocart-v0.1.1`, neither of which has release archives;
+both tags remain at their original commits. See `CHANGELOG.md` for release notes and `RELEASING.md` for
 the tag scheme, archives and catalog entries.
 
 ## Layout
