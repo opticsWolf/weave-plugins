@@ -27,7 +27,7 @@ plugin-common = { path = "crates/plugin-common" }
 # TODO(weave-plugins): switch to a Weave tag once one ships weave-node 2.0.
 # Pinned to Stage 1B dev_okfgraph rev (weave-node 2.0, weave-declaration 2.0
 # stable, weave-plugin 1.3 with [[port_type]] and dirpath_list built-in).
-weave-node = { git = "https://github.com/opticsWolf/Weave", rev = "ff5c343ee83e783eaccdb1b7900fdbc7e1af30af" }
+weave-node = { git = "https://github.com/opticsWolf/Weave", rev = "bf53b133ceb0ffcb61c70f426d83750b8e6ece3c" }
 
 # CodeRadar 0.19 on crates.io: no default features, so no Python bindings,
 # no CLI/MCP and no `embed` feature; `watcher` gives the graph watcher
@@ -45,7 +45,7 @@ bobine = "0.13"
 # HTTP embedding/rerank/vision selection over embroider's wire and links no
 # ONNX Runtime (`ort`). Pinned to Stage 1A dev_weave rev (optional-lane
 # disablement and probe fixes); see plugins/brocart/src/embedding.rs.
-okfgraph = { git = "https://github.com/opticsWolf/OKFgraph", rev = "6838b987c7e6eab0cdc889ac1985becfaeac0a35", default-features = false, features = ["server", "http-embed"] }
+okfgraph = { git = "https://github.com/opticsWolf/OKFgraph", rev = "a70c15697f1d9ffbae22e18692a4a262b42359e5", default-features = false, features = ["server", "http-embed"] }
 
 # Plugin HTTP hosts (embroider, bobine and Brocart), model identity and wire types.
 axum = { version = "0.8", default-features = false, features = ["http1", "tokio", "json", "query"] }

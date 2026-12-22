@@ -4528,7 +4528,7 @@ dependencies = [
 [[package]]
 name = "okfgraph"
 version = "0.21.2"
-source = "git+https://github.com/opticsWolf/OKFgraph?rev=6838b987c7e6eab0cdc889ac1985becfaeac0a35#6838b987c7e6eab0cdc889ac1985becfaeac0a35"
+source = "git+https://github.com/opticsWolf/OKFgraph?rev=a70c15697f1d9ffbae22e18692a4a262b42359e5#a70c15697f1d9ffbae22e18692a4a262b42359e5"
 dependencies = [
  "axum",
  "base64 0.22.1",
@@ -7379,7 +7379,7 @@ dependencies = [
 [[package]]
 name = "weave-array"
 version = "0.2.6"
-source = "git+https://github.com/opticsWolf/Weave?rev=ff5c343ee83e783eaccdb1b7900fdbc7e1af30af#ff5c343ee83e783eaccdb1b7900fdbc7e1af30af"
+source = "git+https://github.com/opticsWolf/Weave?rev=bf53b133ceb0ffcb61c70f426d83750b8e6ece3c#bf53b133ceb0ffcb61c70f426d83750b8e6ece3c"
 dependencies = [
  "serde_json",
 ]
@@ -7387,7 +7387,7 @@ dependencies = [
 [[package]]
 name = "weave-node"
 version = "0.2.6"
-source = "git+https://github.com/opticsWolf/Weave?rev=ff5c343ee83e783eaccdb1b7900fdbc7e1af30af#ff5c343ee83e783eaccdb1b7900fdbc7e1af30af"
+source = "git+https://github.com/opticsWolf/Weave?rev=bf53b133ceb0ffcb61c70f426d83750b8e6ece3c#bf53b133ceb0ffcb61c70f426d83750b8e6ece3c"
 dependencies = [
  "libc",
  "serde_json",
@@ -7401,7 +7401,7 @@ dependencies = [
 [[package]]
 name = "weave-node-macros"
 version = "0.2.6"
-source = "git+https://github.com/opticsWolf/Weave?rev=ff5c343ee83e783eaccdb1b7900fdbc7e1af30af#ff5c343ee83e783eaccdb1b7900fdbc7e1af30af"
+source = "git+https://github.com/opticsWolf/Weave?rev=bf53b133ceb0ffcb61c70f426d83750b8e6ece3c#bf53b133ceb0ffcb61c70f426d83750b8e6ece3c"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -7411,7 +7411,7 @@ dependencies = [
 [[package]]
 name = "weave-protocol"
 version = "0.2.6"
-source = "git+https://github.com/opticsWolf/Weave?rev=ff5c343ee83e783eaccdb1b7900fdbc7e1af30af#ff5c343ee83e783eaccdb1b7900fdbc7e1af30af"
+source = "git+https://github.com/opticsWolf/Weave?rev=bf53b133ceb0ffcb61c70f426d83750b8e6ece3c#bf53b133ceb0ffcb61c70f426d83750b8e6ece3c"
 dependencies = [
  "memmap2",
  "serde_json",
