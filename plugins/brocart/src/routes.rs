@@ -226,14 +226,16 @@ mod tests {
         }
     }
 
-    #[tokio::test]
-    async fn ensure_graph_maps_start_failures_to_internal_server_error() {
+    #[test]
+    fn ensure_graph_maps_start_failures_to_internal_server_error() {
+        let _guard = crate::embedding::lock_host_cache_for_test();
         let dir = tempfile::tempdir().expect("tempdir");
         let blocker = dir.path().join("blocker");
         std::fs::write(&blocker, b"not a directory").expect("write blocker file");
         let db = blocker.join("graph.db").to_string_lossy().into_owned();
-        let err = ensure_graph(Ok(Json(json!({"db_path": db}))))
-            .await
+        let runtime = tokio::runtime::Builder::new_current_thread().build().expect("test runtime");
+        let err = runtime
+            .block_on(ensure_graph(Ok(Json(json!({"db_path": db})))))
             .expect_err("uncreatable path must fail ensure");
         assert_eq!(err.into_response().status(), StatusCode::INTERNAL_SERVER_ERROR);
     }

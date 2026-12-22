@@ -18,7 +18,7 @@ fn standalone_health_discovery_loopback_guard_and_clean_shutdown() {
     let health = host.get("/health").json();
     assert_eq!(health["ok"], true, "{health}");
     assert_eq!(health["engine"], "brocart", "{health}");
-    assert_eq!(health["crate_version"], "0.1.0", "{health}");
+    assert_eq!(health["crate_version"], "0.1.1", "{health}");
     assert_eq!(health["okfgraph_version"], "0.21.3", "{health}");
     assert_eq!(health["exposed"], false, "{health}");
     assert_eq!(health["graphs"], json!([]), "{health}");
@@ -26,7 +26,7 @@ fn standalone_health_discovery_loopback_guard_and_clean_shutdown() {
     let record = host.discovery().expect("brocart discovery record");
     assert_eq!(record["pid"], host.pid, "{record}");
     assert_eq!(record["url"], host.url, "{record}");
-    assert_eq!(record["version"], "0.1.0", "{record}");
+    assert_eq!(record["version"], "0.1.1", "{record}");
     assert_eq!(record["engine_version"], "0.21.3", "{record}");
 
     let graphs = host.get("/graphs").json();
@@ -195,7 +195,7 @@ fn a_refused_admin_load_fails_graph_open_without_an_unscoped_fallback() {
     let db = db_path(&dir);
 
     let handle = host.post("/graphs/ensure", &json!({"db_path": db}).to_string());
-    assert_eq!(handle.status, 400, "{}", handle.body);
+    assert_eq!(handle.status, 500, "{}", handle.body);
     let error = handle.json()["error"].as_str().unwrap_or_default().to_string();
     assert!(error.contains("embroider"), "{error}");
     assert!(error.contains("admin/load"), "{error}");
@@ -218,7 +218,7 @@ fn mismatched_embroider_view_is_refused_with_a_clear_message() {
         "/graphs/ensure",
         &json!({"db_path": db, "model_id": "google/embeddinggemma-2", "embedding_dim": 512}).to_string(),
     );
-    assert_eq!(answer.status, 400, "{}", answer.body);
+    assert_eq!(answer.status, 500, "{}", answer.body);
     let error = answer.json()["error"].as_str().expect("error text").to_string();
     assert!(error.contains("embroider"), "{error}");
     assert!(error.contains("google/embeddinggemma-2"), "{error}");
@@ -446,7 +446,7 @@ fn optional_lane_server_errors_fail_graph_open_instead_of_being_disabled() {
     let db = db_path(&dir);
 
     let answer = host.post("/graphs/ensure", &json!({"db_path": db}).to_string());
-    assert_eq!(answer.status, 400, "{}", answer.body);
+    assert_eq!(answer.status, 500, "{}", answer.body);
     let error = answer.json()["error"].as_str().unwrap_or_default().to_string();
     assert!(error.contains("image lane"), "{error}");
     assert!(error.contains("500"), "{error}");
@@ -461,7 +461,7 @@ fn optional_lane_server_errors_fail_graph_open_instead_of_being_disabled() {
     let dir = tempfile::tempdir().expect("tempdir");
     let db = db_path(&dir);
     let answer = host.post("/graphs/ensure", &json!({"db_path": db}).to_string());
-    assert_eq!(answer.status, 400, "{}", answer.body);
+    assert_eq!(answer.status, 500, "{}", answer.body);
     assert!(answer.json()["error"].as_str().unwrap_or_default().contains("503"), "{}", answer.body);
 
     let status = host.shutdown().expect("clean shutdown");

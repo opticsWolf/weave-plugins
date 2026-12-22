@@ -216,18 +216,35 @@ pub fn invalidate_cache() {
     cache().lock().unwrap_or_else(|err| err.into_inner()).clear();
 }
 
+type HostIdentity = (String, u32, u64);
+
+fn last_host() -> &'static Mutex<Option<HostIdentity>> {
+    static LAST_HOST: OnceLock<Mutex<Option<HostIdentity>>> = OnceLock::new();
+    LAST_HOST.get_or_init(|| Mutex::new(None))
+}
+
 /// Forget cached endpoints when the discovered host identity changes (a
 /// restarted embroider has new views at the same or another address).
 fn note_host(record: &discovery::ServiceRecord) {
-    static LAST_HOST: OnceLock<Mutex<Option<(String, u32, u64)>>> = OnceLock::new();
     let identity = (record.url.clone(), record.pid, record.started_at);
-    let mut last = LAST_HOST.get_or_init(|| Mutex::new(None)).lock().unwrap_or_else(|err| err.into_inner());
+    let mut last = last_host().lock().unwrap_or_else(|err| err.into_inner());
     if let Some(previous) = last.as_ref() {
         if previous != &identity {
             invalidate_cache();
         }
     }
     *last = Some(identity);
+}
+
+/// Serialise unit tests that touch the process-global view cache or remembered
+/// host identity, and start each with both cleared.
+#[cfg(test)]
+pub(crate) fn lock_host_cache_for_test() -> std::sync::MutexGuard<'static, ()> {
+    static LOCK: Mutex<()> = Mutex::new(());
+    let guard = LOCK.lock().unwrap_or_else(|err| err.into_inner());
+    invalidate_cache();
+    *last_host().lock().unwrap_or_else(|err| err.into_inner()) = None;
+    guard
 }
 
 /// Acquire (load or pin) the scoped view for `model_id` (and optional width).
@@ -438,15 +455,9 @@ mod tests {
         assert!(message.contains(EMBROIDER_BIN_ENV), "{message}");
     }
 
-    fn test_cache_lock() -> &'static Mutex<()> {
-        static LOCK: Mutex<()> = Mutex::new(());
-        &LOCK
-    }
-
     #[test]
     fn cached_view_keys_are_refcounted_and_invalidate_clears_them() {
-        let _guard = test_cache_lock().lock().unwrap_or_else(|err| err.into_inner());
-        invalidate_cache();
+        let _guard = lock_host_cache_for_test();
         // A cached entry can be exercised without a host: the second acquire
         // of a key whose refcount is already positive never calls /admin/load.
         cache().lock().unwrap_or_else(|err| err.into_inner()).insert(
@@ -466,8 +477,7 @@ mod tests {
 
     #[test]
     fn transport_errors_do_not_wipe_other_live_pins_and_host_change_clears_them() {
-        let _guard = test_cache_lock().lock().unwrap_or_else(|err| err.into_inner());
-        invalidate_cache();
+        let _guard = lock_host_cache_for_test();
         let live_key: ViewKey = ("http://127.0.0.1:2".to_string(), "live".to_string(), Some(512));
         let dying_key: ViewKey = ("http://127.0.0.1:1".to_string(), "dying".to_string(), Some(256));
         {

@@ -8,7 +8,8 @@ described in `RELEASING.md`.
 Version pairing: Weave 0.3.0, OKFgraph 0.21.3, `weave-plugin 1.3`, with
 `craie` 0.1.0, `embroider` 0.2.0, `bobine` 0.2.0 and `brocart` 0.1.0.
 The workspace pins `weave-node` to Weave tag `v0.3.0` and `okfgraph` to
-OKFgraph tag `v0.21.3`.
+OKFgraph tag `v0.21.3`. Brocart 0.1.1 is a follow-up patch released the same
+day.
 
 ### Craie 0.1.0 — `craie-v0.1.0`
 
@@ -38,6 +39,17 @@ OKFgraph tag `v0.21.3`.
 - Completes the D4 declaration docs, effects, aliases and example, and reuses
   shared discovery with bobine's own engine version.
 - Polishes contract schemas, declarations, error prefix and tests.
+
+### Brocart 0.1.1 — `brocart-v0.1.1`
+
+- Updates the Brocart route tests to expect HTTP 500 for upstream embroider
+  and graph-start failures from `/graphs/ensure` (invalid request parameters
+  remain HTTP 400), matching the L22 error mapping.
+- Serializes every unit test that touches the shared process-global embedding
+  host/view cache and resets that cache per test, fixing the parallel
+  unit-test flake.
+- Supersedes `brocart-v0.1.0`; the `brocart-v0.1.0` tag stays at its original
+  commit.
 
 ### Brocart 0.1.0 — `brocart-v0.1.0`
 

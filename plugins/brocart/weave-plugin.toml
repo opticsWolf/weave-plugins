@@ -8,7 +8,7 @@ format = "weave-plugin 1.3"
 [plugin]
 publisher = "opticswolf"
 id = "brocart"
-version = "0.1.0"
+version = "0.1.1"
 weave = ">=0.3, <0.4"
 name = "Brocart"
 description = "OKFgraph knowledge graphs as a Weave plugin: search, ingest, views and re-embed, with embeddings from embroider."
