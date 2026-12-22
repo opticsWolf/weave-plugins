@@ -1,0 +1,126 @@
+{
+  "format": "weave-declaration-2",
+  "kind": "craie.cycles",
+  "module": "craie",
+  "language": "rust",
+  "provider": "process",
+  "meta": {
+    "name": "Dependency Cycles",
+    "class": "Craie",
+    "subclass": "Structure",
+    "summary": "Report call-edge cycles at file, function or type level.",
+    "description": "Lists the strongly connected components of the call graph at the chosen level; each row is one cycle with its members. Replaces the cycle half of Weave's spaghetti report.",
+    "tags": [
+      "craie",
+      "code",
+      "structure",
+      "cycles",
+      "architecture"
+    ],
+    "aliases": [
+      "cycles",
+      "scc",
+      "spaghetti"
+    ],
+    "icon": "refresh",
+    "title": "Dependency Cycles",
+    "version": 1
+  },
+  "execution": "threaded",
+  "effects": {
+    "reads": [
+      "fs"
+    ],
+    "cost": "moderate"
+  },
+  "capabilities": [
+    "fs",
+    "threads"
+  ],
+  "ports": {
+    "inputs": [
+      {
+        "name": "project",
+        "type": "dict",
+        "required": false,
+        "shape_hint": "the handle a Craie Project node outputs",
+        "description": "The project to query; empty means the root control names it."
+      }
+    ],
+    "outputs": [
+      {
+        "name": "rows",
+        "type": "list",
+        "description": "CodeRadar's rows, exactly as the craie.* RPC returns them."
+      },
+      {
+        "name": "count",
+        "type": "int",
+        "description": "How many rows came back."
+      }
+    ]
+  },
+  "controls": [
+    {
+      "kind": "path",
+      "name": "root",
+      "label": "Project root",
+      "description": "The repository to query when no project handle is wired.",
+      "role": "INTERNAL",
+      "datatype": "dirpath",
+      "default": "",
+      "mode": "folder"
+    },
+    {
+      "kind": "choice",
+      "name": "level",
+      "label": "Level",
+      "description": "What a cycle's members are.",
+      "role": "INTERNAL",
+      "datatype": "string",
+      "default": "file",
+      "options": [
+        {
+          "value": "file",
+          "label": "Files",
+          "doc": "Cycles between files."
+        },
+        {
+          "value": "function",
+          "label": "Functions",
+          "doc": "Cycles between functions."
+        },
+        {
+          "value": "type",
+          "label": "Types",
+          "doc": "Cycles between types."
+        }
+      ]
+    },
+    {
+      "kind": "int",
+      "name": "min_size",
+      "label": "Min size",
+      "description": "Smallest cycle to report.",
+      "role": "INTERNAL",
+      "datatype": "int",
+      "default": 2,
+      "minimum": 2,
+      "maximum": 1000,
+      "step": 1
+    },
+    {
+      "kind": "display",
+      "name": "status",
+      "label": "Status",
+      "description": "What the last compute returned.",
+      "role": "DISPLAY",
+      "datatype": "str",
+      "persisted": false,
+      "default": "—"
+    }
+  ],
+  "state": {
+    "api": 1
+  }
+}

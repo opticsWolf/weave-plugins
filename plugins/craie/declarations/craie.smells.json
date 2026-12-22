@@ -1,0 +1,132 @@
+{
+  "format": "weave-declaration-2",
+  "kind": "craie.smells",
+  "module": "craie",
+  "language": "rust",
+  "provider": "process",
+  "meta": {
+    "name": "Code Smells",
+    "class": "Craie",
+    "subclass": "Quality",
+    "summary": "Report code smell findings as a table.",
+    "description": "Runs CodeRadar's smell rules over the project (or one entity, or one rule) at the chosen strictness.",
+    "tags": [
+      "craie",
+      "code",
+      "quality",
+      "smells",
+      "lint"
+    ],
+    "aliases": [
+      "smells",
+      "code_smells",
+      "lint"
+    ],
+    "icon": "alert-triangle",
+    "title": "Code Smells",
+    "version": 1
+  },
+  "execution": "threaded",
+  "effects": {
+    "reads": [
+      "fs"
+    ],
+    "cost": "moderate"
+  },
+  "capabilities": [
+    "fs",
+    "threads"
+  ],
+  "ports": {
+    "inputs": [
+      {
+        "name": "project",
+        "type": "dict",
+        "required": false,
+        "shape_hint": "the handle a Craie Project node outputs",
+        "description": "The project to query; empty means the root control names it."
+      }
+    ],
+    "outputs": [
+      {
+        "name": "rows",
+        "type": "list",
+        "description": "CodeRadar's rows, exactly as the craie.* RPC returns them."
+      },
+      {
+        "name": "count",
+        "type": "int",
+        "description": "How many rows came back."
+      }
+    ]
+  },
+  "controls": [
+    {
+      "kind": "path",
+      "name": "root",
+      "label": "Project root",
+      "description": "The repository to query when no project handle is wired.",
+      "role": "INTERNAL",
+      "datatype": "dirpath",
+      "default": "",
+      "mode": "folder"
+    },
+    {
+      "kind": "choice",
+      "name": "strictness",
+      "label": "Strictness",
+      "description": "How strict the smell thresholds are.",
+      "role": "INTERNAL",
+      "datatype": "string",
+      "default": "normal",
+      "options": [
+        {
+          "value": "normal",
+          "label": "Normal",
+          "doc": "The default thresholds."
+        },
+        {
+          "value": "strict",
+          "label": "Strict",
+          "doc": "Lower thresholds: more findings."
+        },
+        {
+          "value": "loose",
+          "label": "Loose",
+          "doc": "Higher thresholds: fewer findings."
+        }
+      ]
+    },
+    {
+      "kind": "text",
+      "name": "rule_id",
+      "label": "Rule",
+      "description": "Only this rule's findings; empty for all rules.",
+      "role": "INTERNAL",
+      "datatype": "string",
+      "default": ""
+    },
+    {
+      "kind": "text",
+      "name": "entity_id",
+      "label": "Entity",
+      "description": "Only this entity's findings; empty for the whole project.",
+      "role": "INTERNAL",
+      "datatype": "string",
+      "default": ""
+    },
+    {
+      "kind": "display",
+      "name": "status",
+      "label": "Status",
+      "description": "What the last compute returned.",
+      "role": "DISPLAY",
+      "datatype": "str",
+      "persisted": false,
+      "default": "—"
+    }
+  ],
+  "state": {
+    "api": 1
+  }
+}

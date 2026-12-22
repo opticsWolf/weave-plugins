@@ -3,20 +3,37 @@
 # One process serves both the Craie node kinds and the `craie.*` RPC
 # namespace (weave-node 2.0 service mode). Standalone use is
 # `craie serve --root <repo>`, which is not launched through this manifest.
+#
+# weave-plugin 1.2 accepts weave-node 2.x; Craie declares no custom port
+# types (its project handle is a plain `dict`), so it needs nothing from 1.3
+# and stays loadable on 1.2 hosts (D14).
 format = "weave-plugin 1.2"
 
 [plugin]
 publisher = "opticswolf"
 id = "craie"
-version = "0.2.0"
+version = "0.1.0"
 weave = ">=0.3, <0.4"
 name = "Craie"
 description = "CodeRadar code intelligence: Weave node kinds and the craie.* RPC namespace."
 license = "AGPL-3.0-only"
 rpc = "craie"
-# Embroider is optional for Craie: semantic ranking uses its HTTP lane when
-# embroider is installed (found through the host-published address or the
-# standalone discovery file), and Craie must load without it (§10.5, D11).
+# Embroider is optional for Craie and deliberately not in `requires`:
+# semantic ranking uses its HTTP lane when an embroider host is running
+# (found through the standalone discovery file, or CRAIE_EMBROIDER_URL), and
+# Craie loads and serves keyword search, the reports and the mutations
+# without it (§10.5, D11, D13).
+
+# Repositories live anywhere the user points a node or an RPC at, and Craie
+# writes each one's disposable index under `<repo>/.coderadar/`. The network
+# grant is loopback only: embroider's embedding lane and the discovery
+# record's health probe. CodeRadar's optional language-server resolution
+# lane may start language servers.
+[capabilities]
+fs = ["*"]
+net = ["127.0.0.1", "localhost"]
+threads = true
+subprocess = true
 
 [[component]]
 id = "craie.service"
@@ -25,3 +42,17 @@ path = "bin/craie"
 contract = "weave-node 2.0"
 mode = "service"
 args = ["--weave-node"]
+nodes = [
+  "craie.project",
+  "craie.search",
+  "craie.explore",
+  "craie.callers",
+  "craie.affected",
+  "craie.smells",
+  "craie.dead_code",
+  "craie.clones",
+  "craie.cycles",
+  "craie.coupling",
+  "craie.annotations",
+  "craie.history",
+]

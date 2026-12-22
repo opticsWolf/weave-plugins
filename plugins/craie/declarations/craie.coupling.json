@@ -1,0 +1,122 @@
+{
+  "format": "weave-declaration-2",
+  "kind": "craie.coupling",
+  "module": "craie",
+  "language": "rust",
+  "provider": "process",
+  "meta": {
+    "name": "Coupling",
+    "class": "Craie",
+    "subclass": "Structure",
+    "summary": "Report function hubs and per-type coupling.",
+    "description": "Lists functions with high fan-out and complexity, and types coupled to many others. Replaces the hub half of Weave's spaghetti report.",
+    "tags": [
+      "craie",
+      "code",
+      "structure",
+      "coupling",
+      "hubs"
+    ],
+    "aliases": [
+      "coupling",
+      "hubs",
+      "god_class",
+      "spaghetti"
+    ],
+    "icon": "topology-star",
+    "title": "Coupling",
+    "version": 1
+  },
+  "execution": "threaded",
+  "effects": {
+    "reads": [
+      "fs"
+    ],
+    "cost": "moderate"
+  },
+  "capabilities": [
+    "fs",
+    "threads"
+  ],
+  "ports": {
+    "inputs": [
+      {
+        "name": "project",
+        "type": "dict",
+        "required": false,
+        "shape_hint": "the handle a Craie Project node outputs",
+        "description": "The project to query; empty means the root control names it."
+      }
+    ],
+    "outputs": [
+      {
+        "name": "rows",
+        "type": "list",
+        "description": "CodeRadar's rows, exactly as the craie.* RPC returns them."
+      },
+      {
+        "name": "count",
+        "type": "int",
+        "description": "How many rows came back."
+      }
+    ]
+  },
+  "controls": [
+    {
+      "kind": "path",
+      "name": "root",
+      "label": "Project root",
+      "description": "The repository to query when no project handle is wired.",
+      "role": "INTERNAL",
+      "datatype": "dirpath",
+      "default": "",
+      "mode": "folder"
+    },
+    {
+      "kind": "int",
+      "name": "min_fanout",
+      "label": "Min fan-out",
+      "description": "Smallest fan-out reported as a hub.",
+      "role": "INTERNAL",
+      "datatype": "int",
+      "default": 12,
+      "minimum": 1,
+      "maximum": 1000,
+      "step": 1
+    },
+    {
+      "kind": "int",
+      "name": "min_complexity",
+      "label": "Min complexity",
+      "description": "Smallest complexity reported as a hub.",
+      "role": "INTERNAL",
+      "datatype": "int",
+      "default": 8,
+      "minimum": 1,
+      "maximum": 1000,
+      "step": 1
+    },
+    {
+      "kind": "text",
+      "name": "types",
+      "label": "Types",
+      "description": "Only these types (comma-separated); empty for all.",
+      "role": "INTERNAL",
+      "datatype": "string",
+      "default": ""
+    },
+    {
+      "kind": "display",
+      "name": "status",
+      "label": "Status",
+      "description": "What the last compute returned.",
+      "role": "DISPLAY",
+      "datatype": "str",
+      "persisted": false,
+      "default": "—"
+    }
+  ],
+  "state": {
+    "api": 1
+  }
+}

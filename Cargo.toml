@@ -33,6 +33,13 @@ weave-node = { git = "https://github.com/opticsWolf/Weave", rev = "98ad3058e6d9f
 # no CLI/MCP and no `embed` feature; `watcher` gives the graph watcher
 # primitives. Embeddings go over embroider's HTTP lane (D11).
 coderadar = { version = "0.19", default-features = false, features = ["watcher"] }
+# CodeRadar's engine crate, the same 0.19 build coderadar links. Craie reaches
+# it directly only for what `coderadar::api` does not carry per root yet: Git
+# history and blame for one file, root keys and the file watcher. No default
+# features: no Python, no `embed` (so no ONNX Runtime).
+core_indexer = { version = "0.19", default-features = false, features = ["watcher"] }
+# Craie's embroider overlay config (the same major core_indexer reads).
+toml = "0.8"
 
 # The inference stack. embroider 0.17.1 pins `ort = "=2.0.0-rc.13"` and both
 # link it with `load-dynamic`; bobine 0.13 uses the same `ort` pin. Nothing

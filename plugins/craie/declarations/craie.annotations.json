@@ -1,0 +1,127 @@
+{
+  "format": "weave-declaration-2",
+  "kind": "craie.annotations",
+  "module": "craie",
+  "language": "rust",
+  "provider": "process",
+  "meta": {
+    "name": "Code Annotations",
+    "class": "Craie",
+    "subclass": "History",
+    "summary": "Read annotations, comments or open task items on code.",
+    "description": "Reads the annotations or comments attached to one target, or the unchecked task items under a scope (empty scope means the whole project).",
+    "tags": [
+      "craie",
+      "code",
+      "annotations",
+      "comments",
+      "todo"
+    ],
+    "aliases": [
+      "annotations",
+      "comments",
+      "open_items",
+      "todo"
+    ],
+    "icon": "message-dots",
+    "title": "Code Annotations",
+    "version": 1
+  },
+  "execution": "threaded",
+  "effects": {
+    "reads": [
+      "fs"
+    ],
+    "cost": "moderate"
+  },
+  "capabilities": [
+    "fs",
+    "threads"
+  ],
+  "ports": {
+    "inputs": [
+      {
+        "name": "project",
+        "type": "dict",
+        "required": false,
+        "shape_hint": "the handle a Craie Project node outputs",
+        "description": "The project to query; empty means the root control names it."
+      },
+      {
+        "name": "target",
+        "type": "string",
+        "fallback": "control:target",
+        "shape_hint": "an entity id, file or scope",
+        "description": "The target or scope to read.",
+        "required": false
+      }
+    ],
+    "outputs": [
+      {
+        "name": "result",
+        "type": "json",
+        "description": "CodeRadar's report, exactly as the craie.* RPC returns it."
+      }
+    ]
+  },
+  "controls": [
+    {
+      "kind": "path",
+      "name": "root",
+      "label": "Project root",
+      "description": "The repository to query when no project handle is wired.",
+      "role": "INTERNAL",
+      "datatype": "dirpath",
+      "default": "",
+      "mode": "folder"
+    },
+    {
+      "kind": "text",
+      "name": "target",
+      "label": "Target",
+      "description": "The target to read, or the scope for open items.",
+      "role": "INTERNAL",
+      "datatype": "string",
+      "default": ""
+    },
+    {
+      "kind": "choice",
+      "name": "view",
+      "label": "View",
+      "description": "What to read.",
+      "role": "INTERNAL",
+      "datatype": "string",
+      "default": "annotations",
+      "options": [
+        {
+          "value": "annotations",
+          "label": "Annotations",
+          "doc": "Annotations on the target."
+        },
+        {
+          "value": "comments",
+          "label": "Comments",
+          "doc": "Comments on the target."
+        },
+        {
+          "value": "open_items",
+          "label": "Open items",
+          "doc": "Unchecked task items under the target as scope."
+        }
+      ]
+    },
+    {
+      "kind": "display",
+      "name": "status",
+      "label": "Status",
+      "description": "What the last compute returned.",
+      "role": "DISPLAY",
+      "datatype": "str",
+      "persisted": false,
+      "default": "—"
+    }
+  ],
+  "state": {
+    "api": 1
+  }
+}

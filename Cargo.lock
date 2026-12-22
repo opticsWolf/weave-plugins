@@ -1051,10 +1051,15 @@ dependencies = [
 
 [[package]]
 name = "craie"
-version = "0.2.0"
+version = "0.1.0"
 dependencies = [
  "coderadar",
+ "core_indexer",
  "plugin-common",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "toml 0.8.23",
  "weave-node",
 ]
 

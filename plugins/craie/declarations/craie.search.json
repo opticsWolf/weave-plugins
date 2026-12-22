@@ -1,0 +1,154 @@
+{
+  "format": "weave-declaration-2",
+  "kind": "craie.search",
+  "module": "craie",
+  "language": "rust",
+  "provider": "process",
+  "meta": {
+    "name": "Code Search",
+    "class": "Craie",
+    "subclass": "Find",
+    "summary": "Find symbols by keyword, or rank them semantically through embroider.",
+    "description": "Searches a project's symbols. Keyword mode is CodeRadar's symbol search and needs nothing else. Semantic and hybrid modes rank by embeddings from a running embroider host over loopback HTTP; without one they report that no embedding lane is configured.",
+    "tags": [
+      "craie",
+      "code",
+      "search",
+      "symbols",
+      "semantic"
+    ],
+    "aliases": [
+      "search",
+      "find_symbol",
+      "code_search",
+      "grep"
+    ],
+    "icon": "list-search",
+    "title": "Code Search",
+    "version": 1
+  },
+  "execution": "threaded",
+  "effects": {
+    "reads": [
+      "fs"
+    ],
+    "net": true,
+    "cost": "moderate"
+  },
+  "capabilities": [
+    "fs",
+    "net",
+    "threads"
+  ],
+  "ports": {
+    "inputs": [
+      {
+        "name": "project",
+        "type": "dict",
+        "required": false,
+        "shape_hint": "the handle a Craie Project node outputs",
+        "description": "The project to query; empty means the root control names it."
+      },
+      {
+        "name": "query",
+        "type": "string",
+        "fallback": "control:query",
+        "shape_hint": "a name, part of a name or a question",
+        "description": "What to search for."
+      }
+    ],
+    "outputs": [
+      {
+        "name": "rows",
+        "type": "list",
+        "description": "CodeRadar's rows, exactly as the craie.* RPC returns them."
+      },
+      {
+        "name": "count",
+        "type": "int",
+        "description": "How many rows came back."
+      }
+    ]
+  },
+  "controls": [
+    {
+      "kind": "path",
+      "name": "root",
+      "label": "Project root",
+      "description": "The repository to query when no project handle is wired.",
+      "role": "INTERNAL",
+      "datatype": "dirpath",
+      "default": "",
+      "mode": "folder"
+    },
+    {
+      "kind": "text",
+      "name": "query",
+      "label": "Query",
+      "description": "What to search for.",
+      "role": "INTERNAL",
+      "datatype": "string",
+      "default": ""
+    },
+    {
+      "kind": "choice",
+      "name": "mode",
+      "label": "Mode",
+      "description": "How hits are ranked.",
+      "role": "INTERNAL",
+      "datatype": "string",
+      "default": "keyword",
+      "options": [
+        {
+          "value": "keyword",
+          "label": "Keyword",
+          "doc": "CodeRadar's symbol search."
+        },
+        {
+          "value": "semantic",
+          "label": "Semantic",
+          "doc": "Embedding similarity over embroider's HTTP lane."
+        },
+        {
+          "value": "hybrid",
+          "label": "Hybrid",
+          "doc": "Keyword and embedding ranks fused."
+        }
+      ]
+    },
+    {
+      "kind": "text",
+      "name": "kind",
+      "label": "Entity kind",
+      "description": "Only entities of this kind (function, class, ...); empty for all.",
+      "role": "INTERNAL",
+      "datatype": "string",
+      "default": ""
+    },
+    {
+      "kind": "int",
+      "name": "top_k",
+      "label": "Limit",
+      "description": "How many hits to return.",
+      "role": "INTERNAL",
+      "datatype": "int",
+      "default": 10,
+      "minimum": 1,
+      "maximum": 200,
+      "step": 1
+    },
+    {
+      "kind": "display",
+      "name": "status",
+      "label": "Status",
+      "description": "What the last compute returned.",
+      "role": "DISPLAY",
+      "datatype": "str",
+      "persisted": false,
+      "default": "—"
+    }
+  ],
+  "state": {
+    "api": 1
+  }
+}

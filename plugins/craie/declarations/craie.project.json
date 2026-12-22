@@ -1,0 +1,119 @@
+{
+  "format": "weave-declaration-2",
+  "kind": "craie.project",
+  "module": "craie",
+  "language": "rust",
+  "provider": "process",
+  "meta": {
+    "name": "Craie Project",
+    "class": "Craie",
+    "subclass": "Project",
+    "summary": "Load one repository into Craie and report its index status and freshness.",
+    "description": "Resident: holds one repository's CodeRadar project loaded in the Craie service and outputs a project handle for the other Craie nodes. Choose a reindex mode to refresh or rebuild the index on compute; a reindex runs detached and reports progress.",
+    "tags": [
+      "craie",
+      "coderadar",
+      "code",
+      "index",
+      "project"
+    ],
+    "aliases": [
+      "project",
+      "repo",
+      "code_index",
+      "coderadar"
+    ],
+    "icon": "folder-code",
+    "title": "Craie Project",
+    "version": 1
+  },
+  "execution": "threaded",
+  "resident": true,
+  "effects": {
+    "reads": [
+      "fs"
+    ],
+    "writes": [
+      "fs"
+    ],
+    "cost": "expensive"
+  },
+  "capabilities": [
+    "fs",
+    "threads"
+  ],
+  "ports": {
+    "inputs": [
+      {
+        "name": "root",
+        "type": "dirpath",
+        "fallback": "control:root",
+        "shape_hint": "the repository directory",
+        "description": "The repository to load."
+      }
+    ],
+    "outputs": [
+      {
+        "name": "project",
+        "type": "dict",
+        "description": "The project handle: root, index status and the last reindex report."
+      },
+      {
+        "name": "status",
+        "type": "json",
+        "description": "CodeRadar's index and store status."
+      }
+    ]
+  },
+  "controls": [
+    {
+      "kind": "path",
+      "name": "root",
+      "label": "Project root",
+      "description": "The repository to query when no project handle is wired.",
+      "role": "INTERNAL",
+      "datatype": "dirpath",
+      "default": "",
+      "mode": "folder"
+    },
+    {
+      "kind": "choice",
+      "name": "reindex",
+      "label": "Reindex",
+      "description": "Whether a compute refreshes the index first.",
+      "role": "INTERNAL",
+      "datatype": "string",
+      "default": "none",
+      "options": [
+        {
+          "value": "none",
+          "label": "Use the index",
+          "doc": "Load the project and report its status; no reindex."
+        },
+        {
+          "value": "incremental",
+          "label": "Refresh",
+          "doc": "Reindex changed files before reporting."
+        },
+        {
+          "value": "full",
+          "label": "Rebuild",
+          "doc": "Rebuild the whole index before reporting."
+        }
+      ]
+    },
+    {
+      "kind": "display",
+      "name": "status",
+      "label": "Status",
+      "description": "What the last compute returned.",
+      "role": "DISPLAY",
+      "datatype": "str",
+      "persisted": false,
+      "default": "Not loaded."
+    }
+  ],
+  "state": {
+    "api": 1
+  }
+}

@@ -1,0 +1,110 @@
+{
+  "format": "weave-declaration-2",
+  "kind": "craie.affected",
+  "module": "craie",
+  "language": "rust",
+  "provider": "process",
+  "meta": {
+    "name": "Blast Radius",
+    "class": "Craie",
+    "subclass": "Call graph",
+    "summary": "Report the transitive callers an entity's change would affect.",
+    "description": "Walks callers transitively from one entity id up to a depth, so you can see what a change to it may break before you make it.",
+    "tags": [
+      "craie",
+      "code",
+      "impact",
+      "blast radius"
+    ],
+    "aliases": [
+      "affected",
+      "blast_radius",
+      "impact"
+    ],
+    "icon": "radar",
+    "title": "Blast Radius",
+    "version": 1
+  },
+  "execution": "threaded",
+  "effects": {
+    "reads": [
+      "fs"
+    ],
+    "cost": "moderate"
+  },
+  "capabilities": [
+    "fs",
+    "threads"
+  ],
+  "ports": {
+    "inputs": [
+      {
+        "name": "project",
+        "type": "dict",
+        "required": false,
+        "shape_hint": "the handle a Craie Project node outputs",
+        "description": "The project to query; empty means the root control names it."
+      },
+      {
+        "name": "entity_id",
+        "type": "string",
+        "fallback": "control:entity_id",
+        "shape_hint": "an entity id from search or explore",
+        "description": "The entity to measure."
+      }
+    ],
+    "outputs": [
+      {
+        "name": "result",
+        "type": "json",
+        "description": "CodeRadar's report, exactly as the craie.* RPC returns it."
+      }
+    ]
+  },
+  "controls": [
+    {
+      "kind": "path",
+      "name": "root",
+      "label": "Project root",
+      "description": "The repository to query when no project handle is wired.",
+      "role": "INTERNAL",
+      "datatype": "dirpath",
+      "default": "",
+      "mode": "folder"
+    },
+    {
+      "kind": "text",
+      "name": "entity_id",
+      "label": "Entity",
+      "description": "The entity id to measure.",
+      "role": "INTERNAL",
+      "datatype": "string",
+      "default": ""
+    },
+    {
+      "kind": "int",
+      "name": "max_depth",
+      "label": "Max depth",
+      "description": "How many caller levels to follow.",
+      "role": "INTERNAL",
+      "datatype": "int",
+      "default": 5,
+      "minimum": 1,
+      "maximum": 50,
+      "step": 1
+    },
+    {
+      "kind": "display",
+      "name": "status",
+      "label": "Status",
+      "description": "What the last compute returned.",
+      "role": "DISPLAY",
+      "datatype": "str",
+      "persisted": false,
+      "default": "—"
+    }
+  ],
+  "state": {
+    "api": 1
+  }
+}

@@ -1,0 +1,121 @@
+{
+  "format": "weave-declaration-2",
+  "kind": "craie.history",
+  "module": "craie",
+  "language": "rust",
+  "provider": "process",
+  "meta": {
+    "name": "Code History",
+    "class": "Craie",
+    "subclass": "History",
+    "summary": "Read a file's Git content history or its blame.",
+    "description": "Reads one file's history from the repository's Git history: its content versions over time, or per-line blame (author and commit).",
+    "tags": [
+      "craie",
+      "code",
+      "history",
+      "git",
+      "blame"
+    ],
+    "aliases": [
+      "history",
+      "blame",
+      "git_log",
+      "annotate"
+    ],
+    "icon": "history",
+    "title": "Code History",
+    "version": 1
+  },
+  "execution": "threaded",
+  "effects": {
+    "reads": [
+      "fs"
+    ],
+    "cost": "moderate"
+  },
+  "capabilities": [
+    "fs",
+    "threads"
+  ],
+  "ports": {
+    "inputs": [
+      {
+        "name": "project",
+        "type": "dict",
+        "required": false,
+        "shape_hint": "the handle a Craie Project node outputs",
+        "description": "The project to query; empty means the root control names it."
+      },
+      {
+        "name": "file",
+        "type": "string",
+        "fallback": "control:file",
+        "shape_hint": "a path such as src/main.rs",
+        "description": "The file, relative to the project root."
+      }
+    ],
+    "outputs": [
+      {
+        "name": "result",
+        "type": "json",
+        "description": "CodeRadar's report, exactly as the craie.* RPC returns it."
+      }
+    ]
+  },
+  "controls": [
+    {
+      "kind": "path",
+      "name": "root",
+      "label": "Project root",
+      "description": "The repository to query when no project handle is wired.",
+      "role": "INTERNAL",
+      "datatype": "dirpath",
+      "default": "",
+      "mode": "folder"
+    },
+    {
+      "kind": "text",
+      "name": "file",
+      "label": "File",
+      "description": "The file, relative to the project root.",
+      "role": "INTERNAL",
+      "datatype": "string",
+      "default": ""
+    },
+    {
+      "kind": "choice",
+      "name": "view",
+      "label": "View",
+      "description": "What to read.",
+      "role": "INTERNAL",
+      "datatype": "string",
+      "default": "history",
+      "options": [
+        {
+          "value": "history",
+          "label": "History",
+          "doc": "The file's content versions over time."
+        },
+        {
+          "value": "blame",
+          "label": "Blame",
+          "doc": "Who last changed each line, and in which commit."
+        }
+      ]
+    },
+    {
+      "kind": "display",
+      "name": "status",
+      "label": "Status",
+      "description": "What the last compute returned.",
+      "role": "DISPLAY",
+      "datatype": "str",
+      "persisted": false,
+      "default": "—"
+    }
+  ],
+  "state": {
+    "api": 1
+  }
+}

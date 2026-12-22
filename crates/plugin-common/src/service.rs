@@ -30,7 +30,11 @@ fn send(out: &Out, header: &Json, payload: &[u8]) -> bool {
 
 /// Standard output for frames, with stdout turned to standard error on Unix
 /// and Windows so a stray `println!` or C `printf` cannot corrupt a frame.
-fn protocol_out() -> Box<dyn Write + Send> {
+///
+/// Public so a stdio protocol other than weave-node (Craie's standalone
+/// `serve` JSON-RPC) gets the same protection. Call it once, before any
+/// other thread writes to stdout.
+pub fn protocol_out() -> Box<dyn Write + Send> {
     #[cfg(unix)]
     unsafe {
         use std::os::fd::FromRawFd;

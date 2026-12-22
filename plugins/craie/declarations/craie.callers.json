@@ -1,0 +1,126 @@
+{
+  "format": "weave-declaration-2",
+  "kind": "craie.callers",
+  "module": "craie",
+  "language": "rust",
+  "provider": "process",
+  "meta": {
+    "name": "Callers",
+    "class": "Craie",
+    "subclass": "Call graph",
+    "summary": "List the direct callers or callees of one entity.",
+    "description": "Reads the call graph around one entity id (as search or explore report it). Choose callers for who calls it, callees for what it calls.",
+    "tags": [
+      "craie",
+      "code",
+      "call graph",
+      "callers",
+      "callees"
+    ],
+    "aliases": [
+      "callers",
+      "callees",
+      "who_calls",
+      "calls"
+    ],
+    "icon": "arrows-split",
+    "title": "Callers",
+    "version": 1
+  },
+  "execution": "threaded",
+  "effects": {
+    "reads": [
+      "fs"
+    ],
+    "cost": "moderate"
+  },
+  "capabilities": [
+    "fs",
+    "threads"
+  ],
+  "ports": {
+    "inputs": [
+      {
+        "name": "project",
+        "type": "dict",
+        "required": false,
+        "shape_hint": "the handle a Craie Project node outputs",
+        "description": "The project to query; empty means the root control names it."
+      },
+      {
+        "name": "entity_id",
+        "type": "string",
+        "fallback": "control:entity_id",
+        "shape_hint": "an entity id from search or explore",
+        "description": "The entity whose calls to list."
+      }
+    ],
+    "outputs": [
+      {
+        "name": "rows",
+        "type": "list",
+        "description": "CodeRadar's rows, exactly as the craie.* RPC returns them."
+      },
+      {
+        "name": "count",
+        "type": "int",
+        "description": "How many rows came back."
+      }
+    ]
+  },
+  "controls": [
+    {
+      "kind": "path",
+      "name": "root",
+      "label": "Project root",
+      "description": "The repository to query when no project handle is wired.",
+      "role": "INTERNAL",
+      "datatype": "dirpath",
+      "default": "",
+      "mode": "folder"
+    },
+    {
+      "kind": "text",
+      "name": "entity_id",
+      "label": "Entity",
+      "description": "The entity id whose calls to list.",
+      "role": "INTERNAL",
+      "datatype": "string",
+      "default": ""
+    },
+    {
+      "kind": "choice",
+      "name": "direction",
+      "label": "Direction",
+      "description": "Which side of the call edges to list.",
+      "role": "INTERNAL",
+      "datatype": "string",
+      "default": "callers",
+      "options": [
+        {
+          "value": "callers",
+          "label": "Callers",
+          "doc": "Entities that call this one."
+        },
+        {
+          "value": "callees",
+          "label": "Callees",
+          "doc": "Entities this one calls."
+        }
+      ]
+    },
+    {
+      "kind": "display",
+      "name": "status",
+      "label": "Status",
+      "description": "What the last compute returned.",
+      "role": "DISPLAY",
+      "datatype": "str",
+      "persisted": false,
+      "default": "—"
+    }
+  ],
+  "state": {
+    "api": 1
+  }
+}

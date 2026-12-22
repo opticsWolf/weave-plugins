@@ -1,0 +1,145 @@
+{
+  "format": "weave-declaration-2",
+  "kind": "craie.explore",
+  "module": "craie",
+  "language": "rust",
+  "provider": "process",
+  "meta": {
+    "name": "Code Explore",
+    "class": "Craie",
+    "subclass": "Find",
+    "summary": "Explore the code graph around symbols or a question.",
+    "description": "Gathers the files and entities related to a question or to named symbols, following call edges upstream, downstream or both. Use it to orient in unfamiliar code before reading files.",
+    "tags": [
+      "craie",
+      "code",
+      "explore",
+      "context"
+    ],
+    "aliases": [
+      "explore",
+      "context",
+      "orient"
+    ],
+    "icon": "compass",
+    "title": "Code Explore",
+    "version": 1
+  },
+  "execution": "threaded",
+  "effects": {
+    "reads": [
+      "fs"
+    ],
+    "cost": "moderate"
+  },
+  "capabilities": [
+    "fs",
+    "threads"
+  ],
+  "ports": {
+    "inputs": [
+      {
+        "name": "project",
+        "type": "dict",
+        "required": false,
+        "shape_hint": "the handle a Craie Project node outputs",
+        "description": "The project to query; empty means the root control names it."
+      },
+      {
+        "name": "query",
+        "type": "string",
+        "fallback": "control:query",
+        "shape_hint": "a question or a topic",
+        "description": "The question or topic to explore."
+      }
+    ],
+    "outputs": [
+      {
+        "name": "result",
+        "type": "json",
+        "description": "CodeRadar's report, exactly as the craie.* RPC returns it."
+      }
+    ]
+  },
+  "controls": [
+    {
+      "kind": "path",
+      "name": "root",
+      "label": "Project root",
+      "description": "The repository to query when no project handle is wired.",
+      "role": "INTERNAL",
+      "datatype": "dirpath",
+      "default": "",
+      "mode": "folder"
+    },
+    {
+      "kind": "text",
+      "name": "query",
+      "label": "Query",
+      "description": "The question or topic to explore.",
+      "role": "INTERNAL",
+      "datatype": "string",
+      "default": ""
+    },
+    {
+      "kind": "text",
+      "name": "symbols",
+      "label": "Symbols",
+      "description": "Comma-separated symbol names to start from; empty to use the query.",
+      "role": "INTERNAL",
+      "datatype": "string",
+      "default": ""
+    },
+    {
+      "kind": "choice",
+      "name": "direction",
+      "label": "Direction",
+      "description": "Which call edges to follow.",
+      "role": "INTERNAL",
+      "datatype": "string",
+      "default": "both",
+      "options": [
+        {
+          "value": "both",
+          "label": "Both",
+          "doc": "Callers and callees."
+        },
+        {
+          "value": "upstream",
+          "label": "Upstream",
+          "doc": "Callers only."
+        },
+        {
+          "value": "downstream",
+          "label": "Downstream",
+          "doc": "Callees only."
+        }
+      ]
+    },
+    {
+      "kind": "int",
+      "name": "max_files",
+      "label": "Max files",
+      "description": "How many files to include.",
+      "role": "INTERNAL",
+      "datatype": "int",
+      "default": 8,
+      "minimum": 1,
+      "maximum": 100,
+      "step": 1
+    },
+    {
+      "kind": "display",
+      "name": "status",
+      "label": "Status",
+      "description": "What the last compute returned.",
+      "role": "DISPLAY",
+      "datatype": "str",
+      "persisted": false,
+      "default": "—"
+    }
+  ],
+  "state": {
+    "api": 1
+  }
+}

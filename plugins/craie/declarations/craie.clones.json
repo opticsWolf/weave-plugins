@@ -1,0 +1,124 @@
+{
+  "format": "weave-declaration-2",
+  "kind": "craie.clones",
+  "module": "craie",
+  "language": "rust",
+  "provider": "process",
+  "meta": {
+    "name": "Code Clones",
+    "class": "Craie",
+    "subclass": "Quality",
+    "summary": "Report groups of duplicated code, as a table.",
+    "description": "Finds groups of near-identical code blocks at least a minimum size and similarity.",
+    "tags": [
+      "craie",
+      "code",
+      "quality",
+      "clones",
+      "duplication"
+    ],
+    "aliases": [
+      "clones",
+      "duplicates",
+      "copy_paste"
+    ],
+    "icon": "copy",
+    "title": "Code Clones",
+    "version": 1
+  },
+  "execution": "threaded",
+  "effects": {
+    "reads": [
+      "fs"
+    ],
+    "cost": "moderate"
+  },
+  "capabilities": [
+    "fs",
+    "threads"
+  ],
+  "ports": {
+    "inputs": [
+      {
+        "name": "project",
+        "type": "dict",
+        "required": false,
+        "shape_hint": "the handle a Craie Project node outputs",
+        "description": "The project to query; empty means the root control names it."
+      }
+    ],
+    "outputs": [
+      {
+        "name": "rows",
+        "type": "list",
+        "description": "CodeRadar's rows, exactly as the craie.* RPC returns them."
+      },
+      {
+        "name": "count",
+        "type": "int",
+        "description": "How many rows came back."
+      }
+    ]
+  },
+  "controls": [
+    {
+      "kind": "path",
+      "name": "root",
+      "label": "Project root",
+      "description": "The repository to query when no project handle is wired.",
+      "role": "INTERNAL",
+      "datatype": "dirpath",
+      "default": "",
+      "mode": "folder"
+    },
+    {
+      "kind": "int",
+      "name": "min_lines",
+      "label": "Min lines",
+      "description": "Smallest block counted as a clone.",
+      "role": "INTERNAL",
+      "datatype": "int",
+      "default": 10,
+      "minimum": 1,
+      "maximum": 1000,
+      "step": 1
+    },
+    {
+      "kind": "float",
+      "name": "min_similarity",
+      "label": "Min similarity",
+      "description": "Smallest similarity counted as a clone.",
+      "role": "INTERNAL",
+      "datatype": "float",
+      "default": 0.8,
+      "minimum": 0.0,
+      "maximum": 1.0,
+      "step": 0.05
+    },
+    {
+      "kind": "int",
+      "name": "max_groups",
+      "label": "Max groups",
+      "description": "How many clone groups to return.",
+      "role": "INTERNAL",
+      "datatype": "int",
+      "default": 100,
+      "minimum": 1,
+      "maximum": 10000,
+      "step": 1
+    },
+    {
+      "kind": "display",
+      "name": "status",
+      "label": "Status",
+      "description": "What the last compute returned.",
+      "role": "DISPLAY",
+      "datatype": "str",
+      "persisted": false,
+      "default": "—"
+    }
+  ],
+  "state": {
+    "api": 1
+  }
+}

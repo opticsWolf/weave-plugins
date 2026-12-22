@@ -1,0 +1,120 @@
+{
+  "format": "weave-declaration-2",
+  "kind": "craie.dead_code",
+  "module": "craie",
+  "language": "rust",
+  "provider": "process",
+  "meta": {
+    "name": "Dead Code",
+    "class": "Craie",
+    "subclass": "Quality",
+    "summary": "Report entities nothing reaches, as a table.",
+    "description": "Lists functions, methods and classes with no live callers above a confidence threshold. Test-only reachability counts as dead unless included.",
+    "tags": [
+      "craie",
+      "code",
+      "quality",
+      "dead code"
+    ],
+    "aliases": [
+      "dead_code",
+      "unused",
+      "unreachable"
+    ],
+    "icon": "skull",
+    "title": "Dead Code",
+    "version": 1
+  },
+  "execution": "threaded",
+  "effects": {
+    "reads": [
+      "fs"
+    ],
+    "cost": "moderate"
+  },
+  "capabilities": [
+    "fs",
+    "threads"
+  ],
+  "ports": {
+    "inputs": [
+      {
+        "name": "project",
+        "type": "dict",
+        "required": false,
+        "shape_hint": "the handle a Craie Project node outputs",
+        "description": "The project to query; empty means the root control names it."
+      }
+    ],
+    "outputs": [
+      {
+        "name": "rows",
+        "type": "list",
+        "description": "CodeRadar's rows, exactly as the craie.* RPC returns them."
+      },
+      {
+        "name": "count",
+        "type": "int",
+        "description": "How many rows came back."
+      }
+    ]
+  },
+  "controls": [
+    {
+      "kind": "path",
+      "name": "root",
+      "label": "Project root",
+      "description": "The repository to query when no project handle is wired.",
+      "role": "INTERNAL",
+      "datatype": "dirpath",
+      "default": "",
+      "mode": "folder"
+    },
+    {
+      "kind": "float",
+      "name": "min_confidence",
+      "label": "Min confidence",
+      "description": "Only findings at least this confident.",
+      "role": "INTERNAL",
+      "datatype": "float",
+      "default": 0.6,
+      "minimum": 0.0,
+      "maximum": 1.0,
+      "step": 0.05
+    },
+    {
+      "kind": "bool",
+      "name": "include_test_reachable",
+      "label": "Count tests",
+      "description": "Treat code reached only from tests as dead.",
+      "role": "INTERNAL",
+      "datatype": "bool",
+      "default": false
+    },
+    {
+      "kind": "int",
+      "name": "max_findings",
+      "label": "Max findings",
+      "description": "How many findings to return.",
+      "role": "INTERNAL",
+      "datatype": "int",
+      "default": 100,
+      "minimum": 1,
+      "maximum": 10000,
+      "step": 1
+    },
+    {
+      "kind": "display",
+      "name": "status",
+      "label": "Status",
+      "description": "What the last compute returned.",
+      "role": "DISPLAY",
+      "datatype": "str",
+      "persisted": false,
+      "default": "—"
+    }
+  ],
+  "state": {
+    "api": 1
+  }
+}
