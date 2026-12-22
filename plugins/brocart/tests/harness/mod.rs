@@ -18,6 +18,14 @@ use std::time::{Duration, Instant};
 use serde_json::{json, Value as Json};
 use tempfile::TempDir;
 
+/// `graph.db` in `dir`, spelled the way brocart reports it: the directory is
+/// canonical (macOS' temp dir is a symlink) and has no `\\?\` prefix.
+pub fn db_path(dir: &TempDir) -> String {
+    let real = std::fs::canonicalize(dir.path()).expect("canonical tempdir");
+    let text = real.join("graph.db").to_string_lossy().into_owned();
+    text.strip_prefix(r"\\?\").map(str::to_string).unwrap_or(text)
+}
+
 /// One view loaded on the stub host: a model, an optional width and its kind.
 #[derive(Clone, Debug)]
 pub struct StubView {

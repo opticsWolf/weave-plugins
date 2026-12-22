@@ -784,19 +784,35 @@ fn join_briefly(threads: Vec<JoinHandle<()>>) {
 }
 
 /// `path` made absolute and canonical, without Windows' `\\?\` prefix.
+///
+/// Graphs are keyed by this string, so a database that does not exist yet must
+/// get the same answer as after its creation, also below a symlinked directory
+/// (macOS' `/var` is `/private/var`) or a Windows 8.3 short name.
 pub fn canonical_db_path(path: &str) -> String {
     if path.trim().is_empty() {
         return String::new();
     }
     let expanded = expand_home(path.trim());
-    let full = std::fs::canonicalize(&expanded)
-        .or_else(|_| std::path::absolute(&expanded))
-        .unwrap_or_else(|_| std::path::PathBuf::from(&expanded));
+    let absolute = std::path::absolute(&expanded).unwrap_or_else(|_| std::path::PathBuf::from(&expanded));
+    let full = canonicalize_existing(&absolute);
     let text = full.to_string_lossy().into_owned();
     match text.strip_prefix(r"\\?\") {
         Some(rest) if !rest.starts_with("UNC\\") => rest.to_string(),
         _ => text,
     }
+}
+
+/// Canonicalize the longest existing prefix of `path` and keep the rest as is.
+fn canonicalize_existing(path: &Path) -> std::path::PathBuf {
+    for prefix in path.ancestors() {
+        let Ok(real) = std::fs::canonicalize(prefix) else { continue };
+        return match path.strip_prefix(prefix) {
+            // Joining an empty rest would append a separator.
+            Ok(rest) if !rest.as_os_str().is_empty() => real.join(rest),
+            _ => real,
+        };
+    }
+    path.to_path_buf()
 }
 
 /// Expand a leading `~` to the user's home directory.
@@ -899,6 +915,27 @@ mod tests {
         assert!(!got.starts_with(r"\\?\"), "{got}");
         assert!(Path::new(&got).is_absolute());
         assert_eq!(canonical_db_path("  "), "");
+    }
+
+    #[test]
+    fn canonical_db_path_is_the_same_before_and_after_creation() {
+        let dir = tempfile::tempdir().unwrap();
+        let real = dir.path().join("real");
+        std::fs::create_dir(&real).unwrap();
+        #[cfg(unix)]
+        let parent = {
+            let link = dir.path().join("link");
+            std::os::unix::fs::symlink(&real, &link).unwrap();
+            link
+        };
+        #[cfg(not(unix))]
+        let parent = real.clone();
+        let db = parent.join("new").join("g.db");
+        let before = canonical_db_path(db.to_str().unwrap());
+        std::fs::create_dir(parent.join("new")).unwrap();
+        std::fs::write(&db, b"").unwrap();
+        assert_eq!(before, canonical_db_path(db.to_str().unwrap()));
+        assert_eq!(before, canonical_db_path(real.join("new").join("g.db").to_str().unwrap()));
     }
 
     #[test]

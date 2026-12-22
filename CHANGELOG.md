@@ -16,6 +16,11 @@ described in `RELEASING.md`.
   cannot open such a graph.
 - CI and release builds provide OpenSSL on Windows and macOS and link it
   statically there.
+- Keeps one key per graph when its path runs through a symlink or a Windows
+  short name. A graph created through such a path could not be closed or
+  found again by the same path.
+- Windows CI and release builds fetch the prebuilt Ladybug engine directly;
+  its own downloader fails on the current runner image.
 
 ## 2026-12-22 — M8 release
 

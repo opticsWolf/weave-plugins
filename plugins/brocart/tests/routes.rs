@@ -4,12 +4,8 @@
 
 mod harness;
 
-use harness::{Host, StubEmbroider};
+use harness::{db_path, Host, StubEmbroider};
 use serde_json::{json, Value as Json};
-
-fn db_path(dir: &tempfile::TempDir) -> String {
-    dir.path().join("graph.db").to_string_lossy().into_owned()
-}
 
 #[test]
 fn standalone_health_discovery_loopback_guard_and_clean_shutdown() {
@@ -487,7 +483,9 @@ fn closing_every_graph_unloads_shared_embroider_views_once() {
     assert_eq!(stub.admin_loads(), 3, "the second graph refcounts the cached views");
     assert_eq!(stub.admin_unloads(), 0);
 
-    let closed = host.rpc("brocart.close", json!({"db_path": db1}));
+    // Close by the raw temp path: it may be an alias of the canonical one.
+    let raw1 = dir1.path().join("graph.db").to_string_lossy().into_owned();
+    let closed = host.rpc("brocart.close", json!({"db_path": raw1}));
     assert_eq!(closed["ok"], true, "{closed}");
     assert_eq!(stub.admin_unloads(), 0, "the second graph still holds the views");
 

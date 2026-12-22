@@ -29,6 +29,37 @@ impl CallHost for Recorder {
     }
 }
 
+/// Read one whole HTTP request (head and body) as text.
+///
+/// macOS hands out accepted sockets that inherit the listener's nonblocking
+/// mode, so a plain `read` could return before the request arrived.
+fn read_request(stream: &mut std::net::TcpStream) -> String {
+    use std::io::Read;
+
+    stream.set_nonblocking(false).expect("blocking stream");
+    stream.set_read_timeout(Some(Duration::from_secs(5))).expect("read timeout");
+    let mut raw = Vec::new();
+    let mut buf = [0u8; 4096];
+    loop {
+        let text = String::from_utf8_lossy(&raw).into_owned();
+        if let Some((head, body)) = text.split_once("\r\n\r\n") {
+            let length = head
+                .lines()
+                .filter_map(|line| line.split_once(':'))
+                .find(|(name, _)| name.eq_ignore_ascii_case("content-length"))
+                .and_then(|(_, value)| value.trim().parse::<usize>().ok())
+                .unwrap_or(0);
+            if body.len() >= length {
+                return text;
+            }
+        }
+        match stream.read(&mut buf) {
+            Ok(n) if n > 0 => raw.extend_from_slice(&buf[..n]),
+            _ => return text,
+        }
+    }
+}
+
 #[test]
 fn slow_reindex_does_not_block_reads() {
     let fixture = Fixture::new();
@@ -271,7 +302,7 @@ fn cancelled_reindex_worker_is_tracked_and_joined_on_shutdown() {
 
 #[test]
 fn code_database_lease_acquires_renews_and_releases_on_eviction() {
-    use std::io::{Read, Write};
+    use std::io::Write;
     use std::net::TcpListener;
     use std::sync::Mutex;
 
@@ -294,10 +325,7 @@ fn code_database_lease_acquires_renews_and_releases_on_eviction() {
         while !srv_stop.load(Ordering::Acquire) {
             match listener.accept() {
                 Ok((mut stream, _)) => {
-                    let _ = stream.set_read_timeout(Some(Duration::from_secs(1)));
-                    let mut buf = [0u8; 4096];
-                    let n = stream.read(&mut buf).unwrap_or(0);
-                    let raw = String::from_utf8_lossy(&buf[..n]).into_owned();
+                    let raw = read_request(&mut stream);
                     let first = raw.lines().next().unwrap_or("");
                     let mut parts = first.split_whitespace();
                     let method = parts.next().unwrap_or("").to_string();
@@ -392,7 +420,7 @@ fn code_database_lease_acquires_renews_and_releases_on_eviction() {
 
 #[test]
 fn acquire_waits_for_same_root_eviction_shutdown() {
-    use std::io::{Read, Write};
+    use std::io::Write;
     use std::net::TcpListener;
     use std::sync::Mutex;
 
@@ -421,10 +449,7 @@ fn acquire_waits_for_same_root_eviction_shutdown() {
         while !srv_stop.load(Ordering::Acquire) {
             match listener.accept() {
                 Ok((mut stream, _)) => {
-                    let _ = stream.set_read_timeout(Some(Duration::from_secs(1)));
-                    let mut buf = [0u8; 4096];
-                    let n = stream.read(&mut buf).unwrap_or(0);
-                    let raw = String::from_utf8_lossy(&buf[..n]).into_owned();
+                    let raw = read_request(&mut stream);
                     let first = raw.lines().next().unwrap_or("");
                     let mut parts = first.split_whitespace();
                     let method = parts.next().unwrap_or("");

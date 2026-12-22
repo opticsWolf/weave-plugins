@@ -12,7 +12,7 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use harness::StubEmbroider;
+use harness::{db_path, StubEmbroider};
 use serde_json::{json, Value as Json};
 use tempfile::TempDir;
 use weave_node::wire::{self, Outgoing};
@@ -279,7 +279,7 @@ fn every_kind_computes_through_the_graph_owner_and_stub_embroider() {
     let (hello, _) = service.recv(Duration::from_secs(30));
     assert_eq!(hello["op"], "hello");
     let dir = tempfile::tempdir().expect("tempdir");
-    let db = dir.path().join("graph.db").to_string_lossy().into_owned();
+    let db = db_path(&dir);
 
     // brocart.knowledge_graph opens and serves the graph.
     let graph = service.compute_ok(
@@ -415,7 +415,7 @@ fn detached_reembed_and_rpc_frames_share_the_service() {
     let (hello, _) = service.recv(Duration::from_secs(30));
     assert_eq!(hello["op"], "hello");
     let dir = tempfile::tempdir().expect("tempdir");
-    let db = dir.path().join("graph.db").to_string_lossy().into_owned();
+    let db = db_path(&dir);
 
     let graph =
         service.compute_ok("brocart.knowledge_graph", vec![], json!({"db_path": db, "embedding_dim": "512"}));
@@ -516,7 +516,7 @@ fn rpc_cancel_cancels_a_reembed_job_and_frees_the_graph() {
     let (hello, _) = service.recv(Duration::from_secs(30));
     assert_eq!(hello["op"], "hello");
     let dir = tempfile::tempdir().expect("tempdir");
-    let db = dir.path().join("graph.db").to_string_lossy().into_owned();
+    let db = db_path(&dir);
 
     let graph =
         service.compute_ok("brocart.knowledge_graph", vec![], json!({"db_path": db, "embedding_dim": "512"}));
