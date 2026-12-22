@@ -11,10 +11,12 @@
 //! `HttpEndpoint`). Embeddings go over embroider's HTTP wire; the
 //! `http-embed` feature links no `ort`.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
+use std::io::Read;
 use std::path::PathBuf;
-use std::process::{Command, Stdio};
-use std::sync::{Mutex, OnceLock};
+use std::process::{ChildStderr, Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
 use okfgraph::embed::http::{HttpBackend, HttpEndpoint};
@@ -35,6 +37,69 @@ pub const EMBROIDER_PLUGIN: &str = "opticswolf/embroider";
 pub const EMBROIDER_BIN_ENV: &str = "BROCART_EMBROIDER";
 
 const ADMIN_TIMEOUT: Duration = Duration::from_secs(30);
+const STDERR_TAIL_BYTES: usize = 4096;
+
+/// Bounded capture of a spawned embroider child's stderr.
+///
+/// The background reader drains the pipe continuously until EOF so the child
+/// can never block on a full OS pipe buffer; once this guard drops, it stops
+/// retaining bytes while continuing to drain.
+struct StderrTail {
+    bytes: Arc<Mutex<VecDeque<u8>>>,
+    retain: Arc<AtomicBool>,
+}
+
+impl StderrTail {
+    fn new() -> Self {
+        Self { bytes: Arc::new(Mutex::new(VecDeque::new())), retain: Arc::new(AtomicBool::new(true)) }
+    }
+
+    fn attach(&self, mut stderr: ChildStderr) {
+        let bytes = Arc::clone(&self.bytes);
+        let retain = Arc::clone(&self.retain);
+        let _ = std::thread::Builder::new().name("brocart-embroider-stderr".to_string()).spawn(move || {
+            let mut buf = [0u8; 1024];
+            loop {
+                match stderr.read(&mut buf) {
+                    Ok(0) => break,
+                    Ok(n) => {
+                        if retain.load(Ordering::Relaxed) {
+                            let mut tail = bytes.lock().unwrap_or_else(|err| err.into_inner());
+                            push_tail(&mut tail, &buf[..n], STDERR_TAIL_BYTES);
+                        }
+                    }
+                    Err(err) if err.kind() == std::io::ErrorKind::Interrupted => {}
+                    Err(_) => break,
+                }
+            }
+        });
+    }
+
+    fn text(&self) -> String {
+        let guard = self.bytes.lock().unwrap_or_else(|err| err.into_inner());
+        let collected: Vec<u8> = guard.iter().copied().collect();
+        String::from_utf8_lossy(&collected).trim().to_string()
+    }
+}
+
+impl Drop for StderrTail {
+    fn drop(&mut self) {
+        self.retain.store(false, Ordering::Relaxed);
+    }
+}
+
+fn push_tail(tail: &mut VecDeque<u8>, chunk: &[u8], cap: usize) {
+    if chunk.len() >= cap {
+        tail.clear();
+        tail.extend(&chunk[chunk.len() - cap..]);
+        return;
+    }
+    let overflow = (tail.len() + chunk.len()).saturating_sub(cap);
+    for _ in 0..overflow {
+        tail.pop_front();
+    }
+    tail.extend(chunk);
+}
 
 /// Why a view could not be acquired.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -69,23 +134,35 @@ pub fn ensure_host() -> Result<String, String> {
         return Ok(record.url.trim_end_matches('/').to_string());
     }
     let binary = find_binary().ok_or_else(missing_host_message)?;
+    let stderr_tail = StderrTail::new();
     let record = discovery::connect_or_spawn(EMBROIDER_SERVICE, || {
         let mut command = Command::new(&binary);
         command
             .args(["--reuse", "--listen", "127.0.0.1:0"])
             .stdin(Stdio::null())
             .stdout(Stdio::null())
-            .stderr(Stdio::null());
+            .stderr(Stdio::piped());
         #[cfg(windows)]
         {
             use std::os::windows::process::CommandExt;
             const CREATE_NO_WINDOW: u32 = 0x0800_0000;
             command.creation_flags(CREATE_NO_WINDOW);
         }
-        command
+        let mut child = command
             .spawn()
-            .map(|_| ())
-            .map_err(|err| format!("cannot start embroider at {}: {err}", binary.display()))
+            .map_err(|err| format!("cannot start embroider at {}: {err}", binary.display()))?;
+        if let Some(stderr) = child.stderr.take() {
+            stderr_tail.attach(stderr);
+        }
+        Ok(())
+    })
+    .map_err(|err| {
+        let tail = stderr_tail.text();
+        if tail.is_empty() {
+            err
+        } else {
+            format!("{err}\nembroider stderr (tail):\n{tail}")
+        }
     })?;
     note_host(&record);
     Ok(record.url.trim_end_matches('/').to_string())
@@ -341,6 +418,17 @@ mod tests {
         let text_only = apply_settings(&base, "http://127.0.0.1:9/views/text/v1", None, None).unwrap();
         assert_eq!(text_only.image_backend, "none");
         assert_eq!(text_only.rerank_backend, "none");
+    }
+
+    #[test]
+    fn stderr_tail_keeps_only_the_bounded_suffix() {
+        let mut tail = VecDeque::new();
+        push_tail(&mut tail, b"abcdef", 4);
+        assert_eq!(tail.iter().copied().collect::<Vec<_>>(), b"cdef");
+        push_tail(&mut tail, b"gh", 4);
+        assert_eq!(tail.iter().copied().collect::<Vec<_>>(), b"efgh");
+        push_tail(&mut tail, b"012345", 4);
+        assert_eq!(tail.iter().copied().collect::<Vec<_>>(), b"2345");
     }
 
     #[test]

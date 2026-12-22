@@ -50,7 +50,7 @@ pub struct App {
 #[derive(Debug)]
 pub enum ApiError {
     BadRequest(String),
-    Forbidden(String),
+    Internal(String),
     NotFound(String),
 }
 
@@ -58,7 +58,7 @@ impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
         let (status, message) = match self {
             ApiError::BadRequest(message) => (StatusCode::BAD_REQUEST, message),
-            ApiError::Forbidden(message) => (StatusCode::FORBIDDEN, message),
+            ApiError::Internal(message) => (StatusCode::INTERNAL_SERVER_ERROR, message),
             ApiError::NotFound(message) => (StatusCode::NOT_FOUND, message),
         };
         (status, Json(json!({"error": message}))).into_response()
@@ -73,12 +73,7 @@ pub async fn admin_guard(
     request: axum::extract::Request,
     next: axum::middleware::Next,
 ) -> Response {
-    if let Err(refused) =
-        admin::check_admin(app.bound, app.token.as_deref(), request.headers(), LoopbackAdmin::Open)
-    {
-        return refused;
-    }
-    next.run(request).await
+    admin::guard(app.bound, app.token.as_deref(), LoopbackAdmin::Open, request, next).await
 }
 
 /// Why a bind outside loopback is dangerous, or `None` for a loopback bind.
@@ -158,8 +153,8 @@ async fn ensure_graph(body: Result<Json<Value>, JsonRejection>) -> Result<Json<V
     }
     let handle = tokio::task::spawn_blocking(move || graphs::manager().ensure(options, true))
         .await
-        .map_err(|err| ApiError::BadRequest(format!("ensure task failed: {err}")))?
-        .map_err(ApiError::BadRequest)?;
+        .map_err(|err| ApiError::Internal(format!("ensure task failed: {err}")))?
+        .map_err(ApiError::Internal)?;
     Ok(Json(handle.to_value()))
 }
 
@@ -187,16 +182,10 @@ fn jsonrpc_error(id: Value, error: Value) -> Response {
     (StatusCode::OK, Json(json!({"jsonrpc": "2.0", "id": id, "error": error}))).into_response()
 }
 
-async fn admin_shutdown(State(app): State<Arc<App>>) -> Result<Json<Value>, ApiError> {
-    if app.service_mode {
-        return Err(ApiError::Forbidden(
-            "/admin/shutdown is refused in --weave-node service mode: Weave owns the process lifetime"
-                .to_string(),
-        ));
-    }
-    let _ = app.shutdown.send(true);
-    eprintln!("brocart: shutdown requested on /admin/shutdown");
-    Ok(Json(json!({"ok": true, "shutting_down": true})))
+async fn admin_shutdown(State(app): State<Arc<App>>) -> Response {
+    admin::shutdown("brocart", app.service_mode, || {
+        let _ = app.shutdown.send(true);
+    })
 }
 
 fn body_value(body: Result<Json<Value>, JsonRejection>) -> Result<Value, ApiError> {
@@ -235,6 +224,18 @@ mod tests {
                 other => panic!("expected BadRequest for {bad}, got {other:?}"),
             }
         }
+    }
+
+    #[tokio::test]
+    async fn ensure_graph_maps_start_failures_to_internal_server_error() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let blocker = dir.path().join("blocker");
+        std::fs::write(&blocker, b"not a directory").expect("write blocker file");
+        let db = blocker.join("graph.db").to_string_lossy().into_owned();
+        let err = ensure_graph(Ok(Json(json!({"db_path": db}))))
+            .await
+            .expect_err("uncreatable path must fail ensure");
+        assert_eq!(err.into_response().status(), StatusCode::INTERNAL_SERVER_ERROR);
     }
 
     #[test]

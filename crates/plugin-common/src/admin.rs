@@ -164,6 +164,64 @@ pub fn check_admin(
     Ok(())
 }
 
+/// Middleware helper wrapping [`check_admin`].
+pub async fn guard(
+    bound: SocketAddr,
+    token: Option<&str>,
+    loopback: LoopbackAdmin,
+    request: Request,
+    next: axum::middleware::Next,
+) -> Response {
+    if let Err(refused) = check_admin(bound, token, request.headers(), loopback) {
+        return refused;
+    }
+    next.run(request).await
+}
+
+/// Shared `POST /admin/shutdown` response: refuses shutdown in `--weave-node`
+/// service mode (403), otherwise triggers *on_shutdown* and answers 200.
+pub fn shutdown(binary: &str, service_mode: bool, on_shutdown: impl FnOnce()) -> Response {
+    if service_mode {
+        return (
+            StatusCode::FORBIDDEN,
+            Json(json!({
+                "error": "/admin/shutdown is refused in --weave-node service mode: Weave owns the process lifetime"
+            })),
+        )
+            .into_response();
+    }
+    on_shutdown();
+    eprintln!("{binary}: shutdown requested on /admin/shutdown");
+    (StatusCode::OK, Json(json!({"ok": true, "shutting_down": true}))).into_response()
+}
+
+/// Call *on_eof* when this process's stdin reaches end-of-file.
+///
+/// A manager hands the token over on stdin with `--token-stdin` and then keeps
+/// the write end open for as long as it lives, so EOF means the parent closed
+/// the pipe — or died and let the OS close it. Runs on a plain thread because
+/// `std::io::Stdin` blocks.
+pub fn watch_stdin(binary: &'static str, on_eof: impl FnOnce() + Send + 'static) {
+    std::thread::spawn(move || {
+        use std::io::Read;
+        let mut stdin = std::io::stdin();
+        let mut sink = [0u8; 256];
+        loop {
+            match stdin.read(&mut sink) {
+                Ok(0) => break,
+                Ok(_) => {}
+                Err(err) if err.kind() == std::io::ErrorKind::Interrupted => {}
+                Err(err) => {
+                    eprintln!("{binary}: cannot read stdin: {err}");
+                    break;
+                }
+            }
+        }
+        eprintln!("{binary}: the parent closed stdin; stopping");
+        on_eof();
+    });
+}
+
 /// A non-loopback bind's exposure warning, or `None` for loopback.
 ///
 /// `consequence` names what a caller that can reach the port can do. A
@@ -265,6 +323,18 @@ mod tests {
                 .status(),
             StatusCode::UNAUTHORIZED
         );
+    }
+
+    #[test]
+    fn shutdown_refuses_service_mode_and_triggers_standalone() {
+        let mut called = false;
+        let refused = shutdown("test", true, || called = true);
+        assert_eq!(refused.status(), StatusCode::FORBIDDEN);
+        assert!(!called);
+
+        let ok = shutdown("test", false, || called = true);
+        assert_eq!(ok.status(), StatusCode::OK);
+        assert!(called);
     }
 
     #[test]

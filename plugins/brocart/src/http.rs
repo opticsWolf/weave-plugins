@@ -10,6 +10,19 @@ use std::time::Duration;
 
 use serde_json::Value;
 
+/// Maximum HTTP response size read from the embroider host (8 MiB).
+const MAX_RESPONSE_BYTES: usize = 8 * 1024 * 1024;
+
+fn read_bounded(reader: impl Read, limit: usize, url: &str) -> Result<Vec<u8>, String> {
+    let mut raw = Vec::new();
+    let max_read = (limit as u64).saturating_add(1);
+    reader.take(max_read).read_to_end(&mut raw).map_err(|err| format!("read {url}: {err}"))?;
+    if raw.len() > limit {
+        return Err(format!("read {url}: response exceeds {limit} bytes"));
+    }
+    Ok(raw)
+}
+
 /// One HTTP answer.
 #[derive(Clone, Debug)]
 pub struct Response {
@@ -63,8 +76,7 @@ pub fn request(url: &str, method: &str, body: Option<&Value>, timeout: Duration)
     if !payload.is_empty() {
         stream.write_all(payload.as_bytes()).map_err(|err| format!("write {url}: {err}"))?;
     }
-    let mut raw = Vec::new();
-    stream.read_to_end(&mut raw).map_err(|err| format!("read {url}: {err}"))?;
+    let raw = read_bounded(stream, MAX_RESPONSE_BYTES, url)?;
     let split = raw
         .windows(4)
         .position(|window| window == b"\r\n\r\n")
@@ -111,6 +123,14 @@ fn split_http_url(url: &str) -> Result<(String, String), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn read_bounded_accepts_within_limit_and_rejects_oversized() {
+        let ok = read_bounded(&b"hello"[..], 5, "http://127.0.0.1/test").expect("exact limit");
+        assert_eq!(ok, b"hello");
+        let err = read_bounded(&b"hello!"[..], 5, "http://127.0.0.1/test").expect_err("over limit");
+        assert!(err.contains("exceeds 5 bytes"), "{err}");
+    }
 
     #[test]
     fn splits_http_urls_with_and_without_a_path() {

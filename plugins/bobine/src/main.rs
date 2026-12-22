@@ -95,8 +95,8 @@ struct Options {
 }
 
 impl Options {
-    // TODO(M4a): move this Silk-compatible flag parser to plugin-common once
-    // the shared helper grows the listen/service and converter options.
+    // Silk-compatible converter flags (--device, --cache-dir, --idle, --token-stdin)
+    // extend beyond `plugin_common::parse_listen`'s bare `--weave-node | --listen`.
     fn parse(args: impl Iterator<Item = String>) -> Result<Option<Options>, String> {
         let mut args = args.peekable();
         let mut listen: Option<SocketAddr> = None;
@@ -338,7 +338,10 @@ fn serve_standalone(
         // Before the first request is served: a host whose parent is already
         // gone must not start taking work.
         if options.token_stdin {
-            watch_stdin(shutdown.clone());
+            let stop = shutdown.clone();
+            plugin_common::admin::watch_stdin("bobine-plugin", move || {
+                stop.send_replace(true);
+            });
         }
         let pool = make_pool(&options);
         node::install_pool(Arc::clone(&pool));
@@ -514,34 +517,6 @@ async fn shutdown_signal() {
         _ = ctrl_c => {}
         _ = terminate => {}
     }
-}
-
-/// Ask for a clean stop when this process's stdin reaches end-of-file.
-///
-/// A manager hands the token over on stdin with `--token-stdin` and then keeps
-/// the write end open for as long as it lives, so EOF is the parent closing the
-/// pipe — or dying and letting the OS close it. A plain thread and not a task:
-/// `std::io::Stdin` blocks, and a parked worker thread is not what a server
-/// wants.
-fn watch_stdin(stop: tokio::sync::watch::Sender<bool>) {
-    std::thread::spawn(move || {
-        use std::io::Read;
-        let mut stdin = std::io::stdin();
-        let mut sink = [0u8; 256];
-        loop {
-            match stdin.read(&mut sink) {
-                Ok(0) => break,
-                Ok(_) => {}
-                Err(err) if err.kind() == std::io::ErrorKind::Interrupted => {}
-                Err(err) => {
-                    eprintln!("bobine-plugin: cannot read stdin: {err}");
-                    break;
-                }
-            }
-        }
-        eprintln!("bobine-plugin: the parent closed stdin; stopping");
-        stop.send_replace(true);
-    });
 }
 
 fn spawn_idle_ticker(converters: Arc<ConverterPool>, idle: Duration) {

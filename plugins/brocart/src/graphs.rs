@@ -357,84 +357,15 @@ impl GraphManager {
         if let Some(url) = blocking::discover(key, Duration::from_secs(2)) {
             return Ok((self.existing_handle(key, options, url), None));
         }
-        let host_url = embedding::ensure_host().map_err(|message| (message, None))?;
-        let text_pin = embedding::acquire_view(&host_url, &options.model_id, Some(options.embedding_dim))
-            .map_err(|err| {
-                (
-                    format!(
-                        "embroider at {host_url} cannot serve {} at {} dims: {err}. Start embroider \
-                         without an admin token, or load {} on it first.",
-                        options.model_id, options.embedding_dim, options.model_id
-                    ),
-                    None,
-                )
-            })?;
-        let text_endpoint = text_pin.endpoint().to_string();
-        let mut pins = vec![text_pin];
-        let defaults = Settings::default();
-        let image_model_id = okfgraph::embed::default_image_model_id(&options.model_id);
-        let rerank_model_id = defaults.rerank_model_id.clone();
-        // Optional lanes: only a host that genuinely lacks the model (400/404)
-        // leaves the lane disabled (`"none"`). HTTP 5xx, auth failures and
-        // transport errors fail graph open instead of being swallowed.
-        let image_endpoint =
-            match embedding::acquire_view(&host_url, &image_model_id, Some(options.embedding_dim)) {
-                Ok(pin) => {
-                    let endpoint = pin.endpoint().to_string();
-                    pins.push(pin);
-                    Some(endpoint)
-                }
-                Err(embedding::ViewError::Unavailable(_)) => None,
-                Err(err) => {
-                    embedding::release_pins(&pins);
-                    return Err((format!("embroider image lane for {image_model_id} failed: {err}"), None));
-                }
-            };
-        let rerank_endpoint = match embedding::acquire_view(&host_url, &rerank_model_id, None) {
-            Ok(pin) => {
-                let endpoint = pin.endpoint().to_string();
-                pins.push(pin);
-                Some(endpoint)
-            }
-            Err(embedding::ViewError::Unavailable(_)) => None,
-            Err(err) => {
-                embedding::release_pins(&pins);
-                return Err((format!("embroider rerank lane for {rerank_model_id} failed: {err}"), None));
-            }
-        };
-        let mut map = Map::new();
-        map.insert("db_path".into(), json!(key));
-        if let Some(bundle) = options.bundle_root.as_deref().filter(|root| !root.trim().is_empty()) {
-            map.insert("bundle_root".into(), json!(bundle));
-        }
-        map.insert("model_id".into(), json!(options.model_id));
-        map.insert("embedding_dim".into(), json!(options.embedding_dim));
-        map.insert("image_model_id".into(), json!(image_model_id));
-        map.insert("rerank_model_id".into(), json!(rerank_model_id));
-        let base = match Settings::from_map(&map) {
-            Ok(base) => base,
-            Err(err) => {
-                embedding::release_pins(&pins);
-                return Err((format!("graph settings refused: {}", err.message), None));
-            }
-        };
-        let settings = match embedding::apply_settings(
-            &base,
-            &text_endpoint,
-            image_endpoint.as_deref(),
-            rerank_endpoint.as_deref(),
-        ) {
+        let lanes = acquire_lanes(options).map_err(|message| (message, None))?;
+        let settings = match build_graph_settings(key, options, &lanes) {
             Ok(settings) => settings,
             Err(message) => {
-                embedding::release_pins(&pins);
+                embedding::release_pins(&lanes.pins);
                 return Err((message, None));
             }
         };
-        let (errors, _warnings) = settings.checks();
-        if !errors.is_empty() {
-            embedding::release_pins(&pins);
-            return Err((format!("graph settings refused: {}", errors.join("; ")), None));
-        }
+        let mut pins = PinGuard::new(lanes.pins);
         let serve_options = ServeOptions {
             listen: "127.0.0.1:0".into(),
             auth: true,
@@ -443,57 +374,60 @@ impl GraphManager {
             mode: ServerMode::Full,
         };
         let (exit_tx, exit_rx) = std::sync::mpsc::channel::<Result<(), String>>();
-        let thread_key = key.to_string();
-        let thread_settings = settings.clone();
-        let thread = match std::thread::Builder::new()
+        let thread = std::thread::Builder::new()
             .name(format!("brocart-graph-{}", short_name(key)))
             .spawn(move || {
-                let result = okfgraph::server::serve_with(&thread_settings, &serve_options)
+                let result = okfgraph::server::serve_with(&settings, &serve_options)
                     .map(|_| ())
                     .map_err(|err| format!("{}: {}", err.code, err.message));
                 let _ = exit_tx.send(result);
-            }) {
-            Ok(thread) => thread,
-            Err(err) => {
-                embedding::release_pins(&pins);
-                return Err((format!("cannot start the graph server thread: {err}"), None));
-            }
-        };
+            })
+            .map_err(|err| (format!("cannot start the graph server thread: {err}"), None))?;
+        let raw_pins = pins.take();
+        self.wait_for_graph_ready(key, options, thread, exit_rx, raw_pins)
+    }
 
+    fn wait_for_graph_ready(
+        &self,
+        key: &str,
+        options: &GraphOptions,
+        thread: JoinHandle<()>,
+        exit_rx: std::sync::mpsc::Receiver<Result<(), String>>,
+        pins: Vec<embedding::ViewPin>,
+    ) -> StartResult {
+        let mut pins = PinGuard::new(pins);
         let deadline = Instant::now() + START_TIMEOUT;
         loop {
             if let Some(url) = blocking::discover(key, Duration::from_millis(500)) {
                 let mut handle = self.existing_handle(key, options, url);
                 handle.owned = true;
-                handle.pins = pins;
+                handle.pins = pins.take();
                 return Ok((handle, Some(thread)));
             }
             match exit_rx.try_recv() {
                 Ok(Err(message)) => {
                     let _ = thread.join();
-                    embedding::release_pins(&pins);
+                    drop(pins);
                     // A concurrent owner may have won the database lock; attach
                     // to it when it is healthy.
                     if let Some(url) = blocking::discover(key, Duration::from_secs(1)) {
                         return Ok((self.existing_handle(key, options, url), None));
                     }
-                    return Err((format!("cannot serve knowledge graph '{thread_key}': {message}"), None));
+                    return Err((format!("cannot serve knowledge graph '{key}': {message}"), None));
                 }
                 Ok(Ok(())) => {
                     let _ = thread.join();
-                    embedding::release_pins(&pins);
                     return Err((
                         format!(
-                            "the graph server for '{thread_key}' stopped before publishing its discovery record"
+                            "the graph server for '{key}' stopped before publishing its discovery record"
                         ),
                         None,
                     ));
                 }
                 Err(std::sync::mpsc::TryRecvError::Empty) => {}
                 Err(std::sync::mpsc::TryRecvError::Disconnected) => {
-                    embedding::release_pins(&pins);
                     return Err((
-                        format!("the graph server thread for '{thread_key}' ended unexpectedly"),
+                        format!("the graph server thread for '{key}' ended unexpectedly"),
                         Some(thread),
                     ));
                 }
@@ -504,7 +438,6 @@ impl GraphManager {
                 if let Some(url) = blocking::discover(key, Duration::from_secs(1)) {
                     let _ = admin_shutdown_url(&url, key, None);
                 }
-                embedding::release_pins(&pins);
                 let orphan = if thread.is_finished() {
                     let _ = thread.join();
                     None
@@ -514,7 +447,7 @@ impl GraphManager {
                 };
                 return Err((
                     format!(
-                        "timed out after {}s waiting for the graph server for '{thread_key}' to answer",
+                        "timed out after {}s waiting for the graph server for '{key}' to answer",
                         START_TIMEOUT.as_secs()
                     ),
                     orphan,
@@ -575,6 +508,115 @@ fn options_mismatch(handle: &GraphHandle, options: &GraphOptions) -> Option<Stri
         ));
     }
     None
+}
+
+/// Releases embroider view pins automatically unless disarmed via [`take`].
+struct PinGuard {
+    pins: Vec<embedding::ViewPin>,
+}
+
+impl PinGuard {
+    fn new(pins: Vec<embedding::ViewPin>) -> Self {
+        Self { pins }
+    }
+
+    fn take(&mut self) -> Vec<embedding::ViewPin> {
+        std::mem::take(&mut self.pins)
+    }
+}
+
+impl Drop for PinGuard {
+    fn drop(&mut self) {
+        if !self.pins.is_empty() {
+            embedding::release_pins(&self.pins);
+        }
+    }
+}
+
+struct PinnedLanes {
+    text_endpoint: String,
+    image_model_id: String,
+    image_endpoint: Option<String>,
+    rerank_model_id: String,
+    rerank_endpoint: Option<String>,
+    pins: Vec<embedding::ViewPin>,
+}
+
+fn acquire_optional_lane(
+    host_url: &str,
+    lane: &str,
+    model_id: &str,
+    dim: Option<i64>,
+    pins: &mut Vec<embedding::ViewPin>,
+) -> Result<Option<String>, String> {
+    // Only a host that genuinely lacks the model (400/404) leaves an optional
+    // lane disabled (`"none"`). HTTP 5xx, auth failures and transport errors
+    // fail graph open instead of being swallowed.
+    match embedding::acquire_view(host_url, model_id, dim) {
+        Ok(pin) => {
+            let endpoint = pin.endpoint().to_string();
+            pins.push(pin);
+            Ok(Some(endpoint))
+        }
+        Err(embedding::ViewError::Unavailable(_)) => Ok(None),
+        Err(err) => Err(format!("embroider {lane} lane for {model_id} failed: {err}")),
+    }
+}
+
+fn acquire_lanes(options: &GraphOptions) -> Result<PinnedLanes, String> {
+    let host_url = embedding::ensure_host()?;
+    let text_pin = embedding::acquire_view(&host_url, &options.model_id, Some(options.embedding_dim))
+        .map_err(|err| {
+            format!(
+                "embroider at {host_url} cannot serve {} at {} dims: {err}. Start embroider \
+                 without an admin token, or load {} on it first.",
+                options.model_id, options.embedding_dim, options.model_id
+            )
+        })?;
+    let text_endpoint = text_pin.endpoint().to_string();
+    let mut pins = PinGuard::new(vec![text_pin]);
+    let image_model_id = okfgraph::embed::default_image_model_id(&options.model_id);
+    let rerank_model_id = Settings::default().rerank_model_id;
+    let image_endpoint = acquire_optional_lane(
+        &host_url,
+        "image",
+        &image_model_id,
+        Some(options.embedding_dim),
+        &mut pins.pins,
+    )?;
+    let rerank_endpoint = acquire_optional_lane(&host_url, "rerank", &rerank_model_id, None, &mut pins.pins)?;
+    Ok(PinnedLanes {
+        text_endpoint,
+        image_model_id,
+        image_endpoint,
+        rerank_model_id,
+        rerank_endpoint,
+        pins: pins.take(),
+    })
+}
+
+fn build_graph_settings(key: &str, options: &GraphOptions, lanes: &PinnedLanes) -> Result<Settings, String> {
+    let mut map = Map::new();
+    map.insert("db_path".into(), json!(key));
+    if let Some(bundle) = options.bundle_root.as_deref().filter(|root| !root.trim().is_empty()) {
+        map.insert("bundle_root".into(), json!(bundle));
+    }
+    map.insert("model_id".into(), json!(options.model_id));
+    map.insert("embedding_dim".into(), json!(options.embedding_dim));
+    map.insert("image_model_id".into(), json!(lanes.image_model_id));
+    map.insert("rerank_model_id".into(), json!(lanes.rerank_model_id));
+    let base = Settings::from_map(&map).map_err(|err| format!("graph settings refused: {}", err.message))?;
+    let settings = embedding::apply_settings(
+        &base,
+        &lanes.text_endpoint,
+        lanes.image_endpoint.as_deref(),
+        lanes.rerank_endpoint.as_deref(),
+    )?;
+    let (errors, _warnings) = settings.checks();
+    if !errors.is_empty() {
+        return Err(format!("graph settings refused: {}", errors.join("; ")));
+    }
+    Ok(settings)
 }
 
 /// The process-wide graph manager.

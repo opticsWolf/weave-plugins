@@ -137,10 +137,27 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          grep -q "^version = \"${VERSION}\"" "$MANIFEST" || {
-            echo "$MANIFEST does not declare version $VERSION (tag $TAG)" >&2
-            exit 1
-          }
+          py=""
+          for candidate in python3 python; do
+            if command -v "$candidate" >/dev/null 2>&1 && "$candidate" --version >/dev/null 2>&1; then
+              py="$candidate"
+              break
+            fi
+          done
+          if [ -z "$py" ]; then echo "python is required to validate the manifest" >&2; exit 1; fi
+          "$py" -c '
+          import os, sys, tomllib
+          manifest = os.environ["MANIFEST"]
+          expected = os.environ["VERSION"]
+          tag = os.environ["TAG"]
+          with open(manifest, "rb") as handle:
+              data = tomllib.load(handle)
+          plugin = data.get("plugin")
+          actual = plugin.get("version") if isinstance(plugin, dict) else None
+          if actual != expected:
+              sys.stderr.write(f"{manifest} declares [plugin].version {actual!r}, expected {expected!r} (tag {tag})\n")
+              sys.exit(1)
+          '
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:

@@ -63,8 +63,6 @@ pub struct App {
 pub enum ApiError {
     /// The request is malformed or missing a field (HTTP 400).
     BadRequest(String),
-    /// The request is not allowed in this mode (HTTP 403).
-    Forbidden(String),
     /// No such route (HTTP 404).
     NotFound(String),
 }
@@ -73,7 +71,6 @@ impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
         let (status, message) = match self {
             ApiError::BadRequest(message) => (StatusCode::BAD_REQUEST, message),
-            ApiError::Forbidden(message) => (StatusCode::FORBIDDEN, message),
             ApiError::NotFound(message) => (StatusCode::NOT_FOUND, message),
         };
         (status, Json(json!({ "error": message }))).into_response()
@@ -87,15 +84,7 @@ pub async fn admin_guard(
     request: axum::extract::Request,
     next: axum::middleware::Next,
 ) -> Response {
-    if let Err(refused) = admin::check_admin(
-        app.bound,
-        app.token.as_deref(),
-        request.headers(),
-        LoopbackAdmin::TokenWhenConfigured,
-    ) {
-        return refused;
-    }
-    next.run(request).await
+    admin::guard(app.bound, app.token.as_deref(), LoopbackAdmin::TokenWhenConfigured, request, next).await
 }
 
 /// Why a bind outside loopback is dangerous, or `None` for a loopback bind.
@@ -238,18 +227,12 @@ async fn convert_document(
 // admin
 // ---------------------------------------------------------------------------
 
-async fn admin_shutdown(State(app): State<Arc<App>>) -> Result<Json<Value>, ApiError> {
-    if app.service_mode {
-        return Err(ApiError::Forbidden(
-            "/admin/shutdown is refused in --weave-node service mode: Weave owns the process lifetime"
-                .to_string(),
-        ));
-    }
-    // A `watch` keeps the request: a client that shuts the host down never has
-    // to know whether the server had polled its shutdown future yet.
-    let _ = app.shutdown.send(true);
-    eprintln!("bobine-plugin: shutdown requested on /admin/shutdown");
-    Ok(Json(json!({"ok": true, "shutting_down": true})))
+async fn admin_shutdown(State(app): State<Arc<App>>) -> Response {
+    admin::shutdown("bobine-plugin", app.service_mode, || {
+        // A `watch` keeps the request: a client that shuts the host down never has
+        // to know whether the server had polled its shutdown future yet.
+        let _ = app.shutdown.send(true);
+    })
 }
 
 // ---------------------------------------------------------------------------

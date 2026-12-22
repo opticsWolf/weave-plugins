@@ -456,7 +456,10 @@ async fn serve(options: Options, token: Option<Arc<str>>) -> Result<(), String> 
     // Before the first request is served: a host whose parent is already gone
     // must not start taking work.
     if options.token_stdin {
-        watch_stdin(app.shutdown.clone());
+        let stop = app.shutdown.clone();
+        admin::watch_stdin("embroider", move || {
+            stop.send_replace(true);
+        });
     }
 
     // One line, one JSON object: a manager reads the port and the pid and
@@ -629,38 +632,6 @@ async fn stop_signal(mut stop: tokio::sync::watch::Receiver<bool>) {
         _ = shutdown_signal() => {}
         _ = requested => {}
     }
-}
-
-/// Ask for a clean stop when this process's stdin reaches end-of-file.
-///
-/// A manager hands the token over on stdin with `--token-stdin` and then keeps
-/// the write end open for as long as it lives, so EOF is the parent closing the
-/// pipe — or dying and letting the OS close it. Two things follow: a sidecar
-/// cannot outlive a Silk that was killed, and a host that was started from a
-/// terminal without `--token-stdin` is not shut down by the shell's stdin, which
-/// is why this only runs for that flag.
-///
-/// A plain thread and not a task: `std::io::Stdin` blocks, and a parked worker
-/// thread is not what a server wants.
-fn watch_stdin(stop: tokio::sync::watch::Sender<bool>) {
-    std::thread::spawn(move || {
-        use std::io::Read;
-        let mut stdin = std::io::stdin();
-        let mut sink = [0u8; 256];
-        loop {
-            match stdin.read(&mut sink) {
-                Ok(0) => break,
-                Ok(_) => {}
-                Err(err) if err.kind() == std::io::ErrorKind::Interrupted => {}
-                Err(err) => {
-                    eprintln!("embroider: cannot read stdin: {err}");
-                    break;
-                }
-            }
-        }
-        eprintln!("embroider: the parent closed stdin; stopping");
-        stop.send_replace(true);
-    });
 }
 
 /// Spawn the idle sweep ticker for *pool* (`idle` zero disables it).

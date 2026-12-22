@@ -264,16 +264,55 @@ pub fn connect_or_spawn_in(
     }
 }
 
-/// A per-service spawn lock file, removed on drop. One caller spawns while
-/// others wait and then find the running instance.
+/// A per-service spawn lock file, removed on drop only if this holder still
+/// owns it. One caller spawns while others wait and then find the running
+/// instance.
 struct SpawnLock {
     path: PathBuf,
+    token: String,
 }
 
 impl Drop for SpawnLock {
     fn drop(&mut self) {
-        let _ = std::fs::remove_file(&self.path);
+        let _ = remove_lock_if_matches(&self.path, &self.token);
     }
+}
+
+fn next_lock_nonce() -> u64 {
+    static NEXT_NONCE: AtomicU64 = AtomicU64::new(0);
+    NEXT_NONCE.fetch_add(1, Ordering::Relaxed)
+}
+
+fn parse_lock_pid(contents: &str) -> Option<u32> {
+    let head = contents.trim().split(':').next()?;
+    head.parse::<u32>().ok()
+}
+
+/// Remove *path* only when its contents still equal *expected*.
+///
+/// Moving the file to a unique sibling first avoids deleting a replacement lock
+/// created by another process between read and unlink. If the moved file turns
+/// out to hold a different owner's token, restore it without overwriting any
+/// newer lockfile via `hard_link`.
+fn remove_lock_if_matches(path: &Path, expected: &str) -> bool {
+    let Some(parent) = path.parent() else {
+        return false;
+    };
+    let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("spawn.lock");
+    let stale = parent.join(format!("{name}.{}.{}.stale", std::process::id(), next_lock_nonce()));
+    if std::fs::rename(path, &stale).is_err() {
+        return false;
+    }
+    let matches = std::fs::read_to_string(&stale).is_ok_and(|contents| contents.trim() == expected.trim());
+    if !matches {
+        // Another process replaced the lock before our rename: restore it if
+        // nothing else has taken `path` yet, then clean up our temp link.
+        let _ = std::fs::hard_link(&stale, path);
+        let _ = std::fs::remove_file(&stale);
+        return false;
+    }
+    let _ = std::fs::remove_file(&stale);
+    true
 }
 
 fn acquire_spawn_lock(dir: &Path, name: &str, deadline: Instant) -> Result<SpawnLock, String> {
@@ -282,15 +321,18 @@ fn acquire_spawn_lock(dir: &Path, name: &str, deadline: Instant) -> Result<Spawn
     loop {
         match std::fs::OpenOptions::new().write(true).create_new(true).open(&path) {
             Ok(mut file) => {
-                let _ = file.write_all(std::process::id().to_string().as_bytes());
-                return Ok(SpawnLock { path });
+                let token = format!("{}:{}", std::process::id(), next_lock_nonce());
+                let _ = file.write_all(token.as_bytes());
+                return Ok(SpawnLock { path, token });
             }
             Err(err) if err.kind() == std::io::ErrorKind::AlreadyExists => {
-                // A lock whose owner died is stale.
+                // A lock whose owner died is stale; remove only if its token
+                // has not changed so we never delete a concurrent winner's lock.
                 if let Ok(contents) = std::fs::read_to_string(&path) {
-                    if let Ok(pid) = contents.trim().parse::<u32>() {
+                    let trimmed = contents.trim();
+                    if let Some(pid) = parse_lock_pid(trimmed) {
                         if pid != 0 && !process_alive(pid) {
-                            let _ = std::fs::remove_file(&path);
+                            let _ = remove_lock_if_matches(&path, trimmed);
                             continue;
                         }
                     }
@@ -621,6 +663,20 @@ mod tests {
         .expect("stale lock recovered");
         assert_eq!(started.url, server.url);
         assert!(!path.exists(), "spawn lock is removed after use");
+    }
+
+    #[test]
+    fn remove_lock_if_matches_preserves_other_owners_lock() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join(".embroider.spawn.lock");
+        std::fs::write(&path, "200:7").expect("write live lock");
+        assert!(!remove_lock_if_matches(&path, "100:1"), "must not remove another owner's lock");
+        assert_eq!(std::fs::read_to_string(&path).expect("lock preserved"), "200:7");
+        assert!(remove_lock_if_matches(&path, "200:7"), "matching owner lock is removed");
+        assert!(!path.exists());
+        assert_eq!(parse_lock_pid("200:7"), Some(200));
+        assert_eq!(parse_lock_pid("200"), Some(200));
+        assert_eq!(parse_lock_pid("bad"), None);
     }
 
     #[test]

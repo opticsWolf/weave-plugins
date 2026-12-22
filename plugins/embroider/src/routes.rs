@@ -85,8 +85,6 @@ pub enum ApiError {
     Unsupported(String),
     /// The request is malformed or names something unserved (HTTP 400).
     BadRequest(String),
-    /// The request is not allowed in this mode (HTTP 403).
-    Forbidden(String),
     /// The model failed (HTTP 500).
     Internal(String),
     /// No such route (HTTP 404).
@@ -108,7 +106,6 @@ impl IntoResponse for ApiError {
         let (status, message) = match self {
             ApiError::Unsupported(message) => (StatusCode::NOT_IMPLEMENTED, message),
             ApiError::BadRequest(message) => (StatusCode::BAD_REQUEST, message),
-            ApiError::Forbidden(message) => (StatusCode::FORBIDDEN, message),
             ApiError::Internal(message) => (StatusCode::INTERNAL_SERVER_ERROR, message),
             ApiError::NotFound(message) => (StatusCode::NOT_FOUND, message),
         };
@@ -127,12 +124,7 @@ pub async fn admin_guard(
     request: axum::extract::Request,
     next: axum::middleware::Next,
 ) -> Response {
-    if let Err(refused) =
-        admin::check_admin(app.bound, app.token.as_deref(), request.headers(), admin::LoopbackAdmin::Open)
-    {
-        return refused;
-    }
-    next.run(request).await
+    admin::guard(app.bound, app.token.as_deref(), admin::LoopbackAdmin::Open, request, next).await
 }
 
 /// Why a bind outside loopback is dangerous, or `None` for a loopback bind.
@@ -352,7 +344,7 @@ async fn models_list(
 /// `GET /views/{handle_id}/v1/models`: that handle's own row, and nothing else.
 ///
 /// Both clients that read this list take the *first* row whose `engine` is
-/// `"embroider"`: okfgraph 0.18.1's `ExternalEmbedder::open` refuses a host
+/// `"embroider"`: okfgraph 0.21.2's `ExternalEmbedder::open` refuses a host
 /// whose first row is not `kind == "embed"` at the graph's width, and
 /// `ExternalVision::open` refuses one whose first row is not `kind == "vision"`
 /// with a `text_partner`. Neither ever looks at a second row. So a handle lists
@@ -935,18 +927,12 @@ async fn admin_unload(
     })))
 }
 
-async fn admin_shutdown(State(app): State<Arc<App>>) -> Result<Json<Value>, ApiError> {
-    if app.service_mode {
-        return Err(ApiError::Forbidden(
-            "/admin/shutdown is refused in --weave-node service mode: Weave owns the process lifetime"
-                .to_string(),
-        ));
-    }
-    // A `watch` keeps the request: a client that shuts the host down never has
-    // to know whether the server had polled its shutdown future yet.
-    let _ = app.shutdown.send(true);
-    eprintln!("embroider: shutdown requested on /admin/shutdown");
-    Ok(Json(json!({"ok": true, "shutting_down": true})))
+async fn admin_shutdown(State(app): State<Arc<App>>) -> Response {
+    admin::shutdown("embroider", app.service_mode, || {
+        // A `watch` keeps the request: a client that shuts the host down never has
+        // to know whether the server had polled its shutdown future yet.
+        let _ = app.shutdown.send(true);
+    })
 }
 
 // ---------------------------------------------------------------------------

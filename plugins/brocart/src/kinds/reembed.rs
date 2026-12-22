@@ -30,9 +30,15 @@ impl Compute for ReembedNode {
             return Err(format!("'images' is one of {}, not '{}'", IMAGE_POLICIES.join(", "), self.images));
         }
         let Some(options) = self.graph.clone() else {
-            return Err("No knowledge graph connected: wire a brocart.knowledge_graph handle into \
-                        'knowledge_graph', or name a database in 'db_path'."
-                .to_string());
+            common::display_status(
+                ctx,
+                "No knowledge graph connected: wire a brocart.knowledge_graph handle into \
+                 'knowledge_graph', or name a database in 'db_path'.",
+            );
+            self.report = json!({});
+            self.concepts = 0;
+            self.chunks = 0;
+            return Ok(());
         };
         let mut params = Map::new();
         params.insert("dry_run".into(), json!(self.dry_run));
