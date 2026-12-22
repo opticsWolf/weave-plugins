@@ -18,7 +18,6 @@
     "supersedes": []
   },
   "execution": "threaded",
-  "resident": false,
   "effects": {
     "reads": ["fs"],
     "writes": [],
@@ -37,7 +36,6 @@
         "required": false,
         "fallback": null,
         "shape_hint": "the handle a Knowledge Graph node outputs",
-        "streams": false,
         "description": "The graph to read; empty means the db_path control is the graph."
       },
       {
@@ -46,7 +44,6 @@
         "required": true,
         "fallback": null,
         "shape_hint": "a concept id",
-        "streams": false,
         "description": "The concept whose chunks to read."
       }
     ],
@@ -54,13 +51,11 @@
       {
         "name": "chunks",
         "type": "list",
-        "streams": false,
         "description": "The concept's chunk rows."
       },
       {
         "name": "count",
         "type": "int",
-        "streams": false,
         "description": "How many chunks the concept has."
       }
     ]
@@ -71,7 +66,7 @@
       "name": "db_path",
       "label": "Database",
       "description": "The graph to read when no graph handle is wired.",
-      "role": "BIDIRECTIONAL",
+      "role": "INTERNAL",
       "datatype": "filepath",
       "persisted": true,
       "default": "",

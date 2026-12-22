@@ -54,20 +54,52 @@ pub fn library_in_dir(dir: &Path) -> Option<PathBuf> {
             return Some(bare);
         }
         let mut versioned = versioned_files(dir, "libonnxruntime.", ".dylib");
-        versioned.sort();
-        versioned.reverse();
+        sort_newest_first(&mut versioned);
         return versioned.into_iter().next();
     }
     // Linux and other Unix: newest versioned `.so` first, then the bare link,
     // matching embroider's own package lookup.
     let mut versioned = versioned_files(dir, "libonnxruntime.so.", "");
-    versioned.sort();
-    versioned.reverse();
+    sort_newest_first(&mut versioned);
     if let Some(found) = versioned.into_iter().next() {
         return Some(found);
     }
     let bare = dir.join("libonnxruntime.so");
     bare.is_file().then_some(bare)
+}
+
+/// Numeric version components of an ONNX Runtime library filename
+/// (`libonnxruntime.so.1.28.0` -> `[1, 28, 0]`, empty when unversioned).
+pub fn library_version(name: &str) -> Vec<u64> {
+    let lower = name.to_ascii_lowercase();
+    let Some((_, rest)) = lower.split_once("onnxruntime") else {
+        return Vec::new();
+    };
+    let rest = rest.trim_start_matches(['.', '-', '_']);
+    let rest = rest.strip_prefix("so.").or_else(|| rest.strip_prefix("dylib.")).unwrap_or(rest);
+    let mut out = Vec::new();
+    for segment in rest.split(['.', '-', '_']) {
+        if segment.is_empty() {
+            continue;
+        }
+        match segment.parse::<u64>() {
+            Ok(number) => out.push(number),
+            Err(_) => break,
+        }
+    }
+    out
+}
+
+/// Sort library paths newest version first (numeric, not lexicographic), with
+/// path order breaking ties.
+pub fn sort_newest_first(paths: &mut [PathBuf]) {
+    paths.sort_by(|left, right| {
+        let left_key =
+            left.file_name().and_then(|name| name.to_str()).map(library_version).unwrap_or_default();
+        let right_key =
+            right.file_name().and_then(|name| name.to_str()).map(library_version).unwrap_or_default();
+        right_key.cmp(&left_key).then_with(|| left.cmp(right))
+    });
 }
 
 fn versioned_files(dir: &Path, prefix: &str, suffix: &str) -> Vec<PathBuf> {
@@ -147,5 +179,21 @@ mod tests {
         let versioned = dir.path().join("libonnxruntime.so.1.20.1");
         std::fs::write(&versioned, b"stub").expect("write stub");
         assert_eq!(library_in_dir(dir.path()), Some(versioned));
+    }
+
+    #[test]
+    fn versioned_libraries_sort_numerically_not_lexicographically() {
+        if cfg!(windows) || cfg!(target_os = "macos") {
+            return;
+        }
+        let dir = tempfile::tempdir().expect("tempdir");
+        for name in ["libonnxruntime.so.1.9.0", "libonnxruntime.so.1.28.0", "libonnxruntime.so.1.20.1"] {
+            std::fs::write(dir.path().join(name), b"stub").expect("write stub");
+        }
+        let newest = dir.path().join("libonnxruntime.so.1.28.0");
+        assert_eq!(library_in_dir(dir.path()), Some(newest.clone()));
+        assert_eq!(library_version("libonnxruntime.so.1.28.0"), vec![1, 28, 0]);
+        assert_eq!(library_version("libonnxruntime.1.9.dylib"), vec![1, 9]);
+        assert!(library_version("libonnxruntime.so").is_empty());
     }
 }

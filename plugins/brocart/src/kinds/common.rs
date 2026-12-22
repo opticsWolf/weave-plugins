@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use serde_json::{json, Value as Json};
 use weave_node::{Inputs, Value};
 
-use crate::graphs::{self, GraphOptions, DEFAULT_MODEL_ID};
+use crate::graphs::{self, GraphOptions, DEFAULT_MODEL_ID, LADDER_DIMS};
 
 /// Parse an embedded `weave-declaration-2` JSON file, set its module and
 /// compute its state signature.
@@ -120,7 +120,7 @@ pub fn graph_options(inputs: &Inputs) -> Result<Option<GraphOptions>, String> {
                 options = options.model_id(model);
             }
             if let Some(dim) = handle.get("embedding_dim").and_then(Json::as_i64) {
-                options = options.embedding_dim(dim);
+                options = options.embedding_dim(dim)?;
             }
             return Ok(Some(options));
         }
@@ -135,8 +135,12 @@ pub fn graph_options(inputs: &Inputs) -> Result<Option<GraphOptions>, String> {
         options = options.model_id(model);
     }
     let dim = param_text(inputs, "embedding_dim", "")?;
-    if let Ok(dim) = dim.trim().parse::<i64>() {
-        options = options.embedding_dim(dim);
+    if !dim.trim().is_empty() {
+        let dim = dim
+            .trim()
+            .parse::<i64>()
+            .map_err(|_| format!("embedding_dim must be an integer, got {dim:?}"))?;
+        options = options.embedding_dim(dim)?;
     }
     Ok(Some(options))
 }
@@ -171,16 +175,23 @@ pub fn handle_value(inputs: &Inputs) -> Result<Option<Json>, String> {
     }
 }
 
-/// The embedding widths a graph may be built at.
-pub const LADDER_DIMS: &[i64] = &[32, 64, 128, 256, 512, 768, 1024];
-
-/// Parse a ladder width, falling back to 512.
-pub fn parse_dim(text: &str) -> i64 {
-    let dim = text.trim().parse::<i64>().unwrap_or(512);
+/// Parse a ladder width; invalid or non-ladder values are refused instead of
+/// being silently clamped to 512.
+pub fn parse_dim(text: &str) -> Result<i64, String> {
+    let trimmed = text.trim();
+    let dim: i64 = trimmed.parse().map_err(|_| {
+        format!(
+            "embedding_dim {trimmed:?} is not an integer; choose one of {}",
+            LADDER_DIMS.iter().map(i64::to_string).collect::<Vec<_>>().join(", ")
+        )
+    })?;
     if LADDER_DIMS.contains(&dim) {
-        dim
+        Ok(dim)
     } else {
-        512
+        Err(format!(
+            "embedding_dim {dim} is not one of the ladder widths {}",
+            LADDER_DIMS.iter().map(i64::to_string).collect::<Vec<_>>().join(", ")
+        ))
     }
 }
 

@@ -4,6 +4,8 @@
 //! The `brocart.*` RPC method table shared by service mode and the standalone
 //! HTTP host (§10.2, §10.8). One table, two transports.
 
+use std::sync::atomic::AtomicBool;
+
 use serde_json::{json, Map, Value as Json};
 
 use crate::graphs::{self, GraphOptions};
@@ -25,8 +27,22 @@ fn failed(message: impl Into<String>) -> Json {
     error(-32000, message, None)
 }
 
+/// Session-plane ops belong to Silk/Canette, never Brocart (D12, §10.8).
+fn is_session_only_op(op: &str) -> bool {
+    ["transcript_", "plan_", "task_", "history_", "session_"].iter().any(|prefix| op.starts_with(prefix))
+}
+
 /// Handle one `brocart.*` method.
 pub fn handle(method: &str, params: &Json) -> Result<Json, Json> {
+    handle_with_cancel(method, params, None)
+}
+
+/// Service-loop entry point: receives the call's cancellation flag.
+pub fn handle_cancellable(method: &str, params: &Json, cancel: &AtomicBool) -> Result<Json, Json> {
+    handle_with_cancel(method, params, Some(cancel))
+}
+
+fn handle_with_cancel(method: &str, params: &Json, cancel: Option<&AtomicBool>) -> Result<Json, Json> {
     match method {
         "brocart.graphs" => Ok(Json::Array(graphs::manager().list().iter().map(|h| h.to_value()).collect())),
         "brocart.ensure" => {
@@ -47,15 +63,20 @@ pub fn handle(method: &str, params: &Json) -> Result<Json, Json> {
                 .and_then(Json::as_str)
                 .ok_or_else(|| bad_params("brocart.op needs 'op'"))?
                 .to_string();
+            if is_session_only_op(&op) {
+                return Err(bad_params(format!(
+                    "op '{op}' is a session-only op and out of scope for Brocart (D12/§10.8)"
+                )));
+            }
             let op_params = match rest.get("params") {
                 Some(Json::Object(map)) => map.clone(),
                 None | Some(Json::Null) => Map::new(),
                 Some(_) => return Err(bad_params("brocart.op 'params' must be an object")),
             };
-            graphs::manager().call_op(options, &op, &op_params, false).map_err(failed)
+            graphs::manager().call_op_cancellable(options, &op, &op_params, false, cancel).map_err(failed)
         }
-        "brocart.search" => call("search", params),
-        "brocart.ingest" => call("ingest", params),
+        "brocart.search" => call("search", params, cancel),
+        "brocart.ingest" => call("ingest", params, cancel),
         "brocart.import" => {
             let (options, mut rest) = split_params(params)?;
             let op = if rest.contains_key("paths") {
@@ -68,20 +89,20 @@ pub fn handle(method: &str, params: &Json) -> Result<Json, Json> {
                 }
                 "import_file"
             };
-            graphs::manager().call_op(options, op, &rest, false).map_err(failed)
+            graphs::manager().call_op_cancellable(options, op, &rest, false, cancel).map_err(failed)
         }
-        "brocart.read" => call("read", params),
-        "brocart.traverse" => call("traverse", params),
-        "brocart.reembed" => call("reembed", params),
-        "brocart.pin_info" => call("pin_info", params),
+        "brocart.read" => call("read", params, cancel),
+        "brocart.traverse" => call("traverse", params, cancel),
+        "brocart.reembed" => call("reembed", params, cancel),
+        "brocart.pin_info" => call("pin_info", params, cancel),
         "brocart.ping" => Ok(json!({"pong": true, "engine": "brocart"})),
         other => Err(error(-32601, format!("unknown brocart RPC method '{other}'"), None)),
     }
 }
 
-fn call(op: &str, params: &Json) -> Result<Json, Json> {
+fn call(op: &str, params: &Json, cancel: Option<&AtomicBool>) -> Result<Json, Json> {
     let (options, rest) = split_params(params)?;
-    graphs::manager().call_op(options, op, &rest, false).map_err(failed)
+    graphs::manager().call_op_cancellable(options, op, &rest, false, cancel).map_err(failed)
 }
 
 fn status(params: &Json) -> Result<Json, Json> {
@@ -112,7 +133,7 @@ fn options_from(params: &Json, require_db: bool) -> Result<GraphOptions, Json> {
         options = options.model_id(model.trim());
     }
     if let Some(dim) = params.get("embedding_dim").and_then(dim_of) {
-        options = options.embedding_dim(dim);
+        options = options.embedding_dim(dim).map_err(bad_params)?;
     }
     Ok(options)
 }
@@ -172,5 +193,21 @@ mod tests {
         assert_eq!(rest.get("query"), Some(&json!("hello")));
         assert_eq!(rest.get("limit"), Some(&json!(3)));
         assert!(!rest.contains_key("db_path"));
+    }
+
+    #[test]
+    fn invalid_embedding_dim_is_a_bad_params_error() {
+        let err = split_params(&json!({"db_path": "g.db", "embedding_dim": 17})).unwrap_err();
+        assert_eq!(err["code"], -32602, "{err}");
+        assert!(err["message"].as_str().unwrap_or_default().contains("embedding_dim"), "{err}");
+    }
+
+    #[test]
+    fn session_only_ops_are_rejected_in_brocart_op() {
+        for op in ["transcript_create", "plan_add", "task_status", "history_list", "session_dump"] {
+            let err = handle("brocart.op", &json!({"db_path": "g.db", "op": op, "params": {}})).unwrap_err();
+            assert!(err["code"] == -32602 || err["code"] == -32000, "{op}: {err}");
+            assert!(err["message"].as_str().unwrap_or_default().contains("session"), "{op}: {err}");
+        }
     }
 }

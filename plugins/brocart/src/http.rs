@@ -83,13 +83,12 @@ pub fn request(url: &str, method: &str, body: Option<&Value>, timeout: Duration)
                 && value.to_ascii_lowercase().contains("chunked")
         })
     });
-    let text = if chunked { dechunk(body_bytes) } else { String::from_utf8_lossy(body_bytes).into_owned() };
+    let text = if chunked {
+        plugin_common::http::dechunk(body_bytes).map_err(|err| format!("{url}: {err}"))?
+    } else {
+        String::from_utf8_lossy(body_bytes).into_owned()
+    };
     Ok(Response { status, body: text })
-}
-
-/// GET *url*.
-pub fn get(url: &str, timeout: Duration) -> Result<Response, String> {
-    request(url, "GET", None, timeout)
 }
 
 /// POST JSON *body* to *url*.
@@ -109,28 +108,6 @@ fn split_http_url(url: &str) -> Result<(String, String), String> {
     Ok((authority.to_string(), path))
 }
 
-fn dechunk(mut raw: &[u8]) -> String {
-    let mut out = Vec::new();
-    while let Some(end) = raw.windows(2).position(|window| window == b"\r\n") {
-        let size_line = String::from_utf8_lossy(&raw[..end]).into_owned();
-        let size_text = size_line.split(';').next().unwrap_or("").trim().to_string();
-        let Ok(size) = usize::from_str_radix(&size_text, 16) else {
-            break;
-        };
-        raw = &raw[end + 2..];
-        if size == 0 {
-            break;
-        }
-        let take = size.min(raw.len());
-        out.extend_from_slice(&raw[..take]);
-        raw = &raw[take..];
-        if raw.starts_with(b"\r\n") {
-            raw = &raw[2..];
-        }
-    }
-    String::from_utf8_lossy(&out).into_owned()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -147,11 +124,5 @@ mod tests {
         );
         assert!(split_http_url("https://example.com").is_err());
         assert!(split_http_url("http:///nohost").is_err());
-    }
-
-    #[test]
-    fn decodes_a_chunked_body() {
-        let raw = b"4\r\nWiki\r\n5\r\npedia\r\n0\r\n\r\n";
-        assert_eq!(dechunk(raw), "Wikipedia");
     }
 }

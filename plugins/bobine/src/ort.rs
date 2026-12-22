@@ -72,13 +72,11 @@ fn point_ort_at(path: &Path) {
     std::env::set_var("ORT_DYLIB_PATH", path);
 }
 
-/// `~/.weave/plugins/opticswolf/embroider`, where Weave installs a plugin set
-/// (`weave-plugin/src/provision.rs`: `<home>/.weave/plugins/<publisher>/<id>`).
+/// The `opticswolf/embroider` install directory: `$WEAVE_USER_PLUGIN_DIR`
+/// when set, otherwise `<home>/.weave/plugins`, plus `opticswolf/embroider`
+/// (the layout Weave's `weave-plugin` provisioner writes).
 pub fn embroider_install_dir() -> Option<PathBuf> {
-    let home = std::env::var_os("HOME")
-        .filter(|home| !home.is_empty())
-        .or_else(|| std::env::var_os("USERPROFILE").filter(|home| !home.is_empty()))?;
-    Some(PathBuf::from(home).join(".weave").join("plugins").join("opticswolf").join("embroider"))
+    plugin_common::user_plugin_dir(EMBROIDER_PLUGIN)
 }
 
 /// Find the ONNX Runtime shared library anywhere under *install*.
@@ -90,7 +88,15 @@ pub fn embroider_install_dir() -> Option<PathBuf> {
 pub fn find_library_in(install: &Path) -> Option<PathBuf> {
     let mut found = Vec::new();
     walk(install, 0, &mut found);
-    found.sort_by(|a, b| depth(a).cmp(&depth(b)).then_with(|| a.cmp(b)));
+    found.sort_by(|a, b| {
+        let version = |path: &Path| {
+            path.file_name()
+                .and_then(|name| name.to_str())
+                .map(plugin_common::ort::library_version)
+                .unwrap_or_default()
+        };
+        depth(a).cmp(&depth(b)).then_with(|| version(b).cmp(&version(a))).then_with(|| a.cmp(b))
+    });
     found.into_iter().next()
 }
 
@@ -186,6 +192,20 @@ mod tests {
         let library = capi.join(platform_library_name());
         std::fs::write(&library, b"not a real library").unwrap();
         assert_eq!(find_library_in(root.path()), Some(library));
+    }
+
+    #[test]
+    fn versioned_libraries_sort_numerically_within_the_same_depth() {
+        if cfg!(windows) || cfg!(target_os = "macos") {
+            return;
+        }
+        let root = tempfile::tempdir().unwrap();
+        let bin = root.path().join("bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        for name in ["libonnxruntime.so.1.9.0", "libonnxruntime.so.1.28.0", "libonnxruntime.so.1.20.1"] {
+            std::fs::write(bin.join(name), b"stub").unwrap();
+        }
+        assert_eq!(find_library_in(root.path()), Some(bin.join("libonnxruntime.so.1.28.0")));
     }
 
     #[test]

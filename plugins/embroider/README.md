@@ -71,7 +71,14 @@ from Silk's `silk-onnx-serve`. The differences are:
 - `/health` omits `warm_converters`.
 - The non-loopback exposure warning names the model wire instead of
   `/v1/convert`.
-- Both modes publish a discovery file (below).
+- `weave-plugin 1.2` manifests (embroider, bobine, brocart, craie); Brocart's
+  `weave-plugin 1.3` declares its `okf_graph` `[[port_type]]` schema.
+- Loopback admin routes are open on embroider/brocart (Host-guarded) and
+  token-guarded when configured on bobine; a non-loopback `--listen` requires
+  an admin token (embroider/brocart require `--token-stdin`).
+- `--weave-node` services keep their discovery record and stop cleanly on
+  `bye`/EOF; `/admin/shutdown` is refused in service mode where Weave owns the
+  process lifetime.
 - `--reuse` (below) is an added flag; no existing flag changed.
 
 ## Discovery
@@ -152,11 +159,13 @@ Same flags as `silk-onnx-serve`, plus the two plugin modes/flags:
 ## Exposure
 
 The model wire has no authentication; the admin routes (`/admin/load`,
-`/admin/unload`, `/admin/shutdown`) take a bearer token when configured and are
-otherwise loopback-only and unauthenticated. A loopback bind refuses requests
-whose `Host` header is not a loopback name (DNS rebinding). A bind outside
-loopback is served as asked with a startup warning on stderr and in `/health`
-(`"exposed": true`).
+`/admin/unload`, `/admin/shutdown`) are open to loopback clients when bound to
+loopback (any configured token is ignored there so Silk, Brocart and Craie
+share one local host), and strictly require the configured bearer token on a
+non-loopback bind. A non-loopback `--listen` refuses startup without
+`--token-stdin`. A loopback bind refuses requests whose `Host` header is not
+a loopback name (DNS rebinding). A bind outside loopback is served as asked
+with a startup warning on stderr and in `/health` (`"exposed": true`).
 
 ## Tests
 

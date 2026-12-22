@@ -23,9 +23,13 @@ use axum::routing::{get, post};
 use axum::{Json, Router};
 use serde_json::{json, Value};
 
+use plugin_common::admin::{self, LoopbackAdmin};
+
 use crate::convert::ConverterPool;
 use crate::ort::ResolvedOrt;
 use crate::version;
+
+pub use plugin_common::admin::loopback_host_only;
 
 /// Largest request body accepted, in bytes (Silk's `MAX_BODY`).
 const MAX_BODY: usize = 32 * 1024 * 1024;
@@ -49,6 +53,9 @@ pub struct App {
     /// Flips to `true` on `POST /admin/shutdown`, which the server hands to
     /// `axum::serve` as its graceful-shutdown signal.
     pub shutdown: tokio::sync::watch::Sender<bool>,
+    /// True under `--weave-node`: Weave owns this process's lifetime, so
+    /// `/admin/shutdown` is refused and `bye`/EOF stops it.
+    pub service_mode: bool,
 }
 
 /// A refusal in the shape Silk's host answers: `{"error": "<message>"}`.
@@ -56,6 +63,8 @@ pub struct App {
 pub enum ApiError {
     /// The request is malformed or missing a field (HTTP 400).
     BadRequest(String),
+    /// The request is not allowed in this mode (HTTP 403).
+    Forbidden(String),
     /// No such route (HTTP 404).
     NotFound(String),
 }
@@ -64,96 +73,13 @@ impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
         let (status, message) = match self {
             ApiError::BadRequest(message) => (StatusCode::BAD_REQUEST, message),
+            ApiError::Forbidden(message) => (StatusCode::FORBIDDEN, message),
             ApiError::NotFound(message) => (StatusCode::NOT_FOUND, message),
         };
         (status, Json(json!({ "error": message }))).into_response()
     }
 }
 
-/// Whether a `Host` header names this machine's loopback (`localhost`,
-/// `127.x.x.x`, `[::1]`, with or without a port).
-///
-/// A bracketed IPv6 literal is read as exactly that: the `]` closes the name,
-/// and only a port may follow it. `[::1]evil.com` is another host's name with
-/// an IPv6 address glued to the front — the shape a DNS-rebinding page wants —
-/// so it is not this machine.
-pub fn is_loopback_host(host: &str) -> bool {
-    let host = host.trim();
-    let name = if let Some(rest) = host.strip_prefix('[') {
-        let Some((literal, after)) = rest.split_once(']') else {
-            return false;
-        };
-        let port_only = after
-            .strip_prefix(':')
-            .is_some_and(|port| !port.is_empty() && port.chars().all(|c| c.is_ascii_digit()));
-        if !after.is_empty() && !port_only {
-            return false;
-        }
-        literal
-    } else {
-        host.rsplit_once(':').map(|(name, _)| name).unwrap_or(host)
-    };
-    let name = name.trim_end_matches('.').to_ascii_lowercase();
-    name == "localhost" || name.parse::<std::net::IpAddr>().map(|ip| ip.is_loopback()).unwrap_or(false)
-}
-
-/// The token of an `Authorization` header value, or `None` for another scheme.
-///
-/// RFC 7235 makes the auth scheme case-insensitive (`Bearer`, `bearer`,
-/// `BEARER`), so the comparison is too; the token after it is not, and is
-/// compared byte for byte by the caller.
-fn bearer_token(header: &str) -> Option<&str> {
-    let (scheme, token) = header.split_once(' ')?;
-    scheme.eq_ignore_ascii_case("bearer").then(|| token.trim())
-}
-
-/// Refuse a request whose `Host` is not loopback with 421, as okfgraph's
-/// `okf serve` does. `/v1/convert` reads and writes paths it is given, so a
-/// web page that rebinds its own name to 127.0.0.1 must not reach it.
-pub async fn loopback_host_only(request: axum::extract::Request, next: axum::middleware::Next) -> Response {
-    let host = request.headers().get(header::HOST).and_then(|h| h.to_str().ok()).unwrap_or("");
-    if !is_loopback_host(host) {
-        return misdirected(host);
-    }
-    next.run(request).await
-}
-
-fn misdirected(host: &str) -> Response {
-    (
-        StatusCode::MISDIRECTED_REQUEST,
-        Json(json!({"error": {
-            "message": format!("Host {host:?} is not a loopback name"),
-            "type": "host_refused",
-        }})),
-    )
-        .into_response()
-}
-
-/// The admin routes' answer to a missing or wrong token.
-fn unauthorized() -> Response {
-    (
-        StatusCode::UNAUTHORIZED,
-        [(header::WWW_AUTHENTICATE, "Bearer")],
-        Json(json!({"error": {"message": "valid bearer token required", "type": "auth_required"}})),
-    )
-        .into_response()
-}
-
-/// Compare two secrets without stopping at the first differing byte (`==` on
-/// slices does, and an attacker who can time the answer learns the prefix).
-fn constant_time_eq(presented: &[u8], expected: &[u8]) -> bool {
-    if presented.len() != expected.len() {
-        return false;
-    }
-    let mut differing = 0u8;
-    for (left, right) in presented.iter().zip(expected) {
-        differing |= left ^ right;
-    }
-    differing == 0
-}
-
-// TODO(M4a): move the loopback/admin guard and exposure warning to
-// plugin-common so bobine and Silk's host cannot drift.
 /// Guard the admin routes: a loopback `Host`, and — whenever the process was
 /// started with a token — `Authorization: Bearer <token>`.
 pub async fn admin_guard(
@@ -161,16 +87,13 @@ pub async fn admin_guard(
     request: axum::extract::Request,
     next: axum::middleware::Next,
 ) -> Response {
-    let host = request.headers().get(header::HOST).and_then(|h| h.to_str().ok()).unwrap_or("");
-    if !is_loopback_host(host) {
-        return misdirected(host);
-    }
-    if let Some(token) = app.token.as_deref() {
-        let header = request.headers().get(header::AUTHORIZATION).and_then(|h| h.to_str().ok()).unwrap_or("");
-        let presented = bearer_token(header).unwrap_or("");
-        if !constant_time_eq(presented.as_bytes(), token.as_bytes()) {
-            return unauthorized();
-        }
+    if let Err(refused) = admin::check_admin(
+        app.bound,
+        app.token.as_deref(),
+        request.headers(),
+        LoopbackAdmin::TokenWhenConfigured,
+    ) {
+        return refused;
     }
     next.run(request).await
 }
@@ -183,14 +106,13 @@ pub async fn admin_guard(
 /// purpose is served as asked, with this warning on stderr at startup and in
 /// `/health`.
 pub fn exposure_warning(address: &SocketAddr) -> Option<String> {
-    if address.ip().is_loopback() {
-        return None;
-    }
-    Some(format!(
-        "bound {address}, which is not loopback, and this host has no authentication: anything that \
-         can reach {address} can call /v1/convert, which reads any path and writes into any directory \
-         this user can. Bind 127.0.0.1 (the default) unless that exposure is intended."
-    ))
+    admin::exposure_warning(
+        address,
+        &format!(
+            "anything that can reach {address} can call /v1/convert, which reads any path and \
+             writes into any directory this user can."
+        ),
+    )
 }
 
 pub fn router(app: Arc<App>) -> Router {
@@ -316,12 +238,18 @@ async fn convert_document(
 // admin
 // ---------------------------------------------------------------------------
 
-async fn admin_shutdown(State(app): State<Arc<App>>) -> Json<Value> {
+async fn admin_shutdown(State(app): State<Arc<App>>) -> Result<Json<Value>, ApiError> {
+    if app.service_mode {
+        return Err(ApiError::Forbidden(
+            "/admin/shutdown is refused in --weave-node service mode: Weave owns the process lifetime"
+                .to_string(),
+        ));
+    }
     // A `watch` keeps the request: a client that shuts the host down never has
     // to know whether the server had polled its shutdown future yet.
     let _ = app.shutdown.send(true);
     eprintln!("bobine-plugin: shutdown requested on /admin/shutdown");
-    Json(json!({"ok": true, "shutting_down": true}))
+    Ok(Json(json!({"ok": true, "shutting_down": true})))
 }
 
 // ---------------------------------------------------------------------------
@@ -339,6 +267,7 @@ fn body_value(body: Result<Json<Value>, JsonRejection>) -> Result<Value, ApiErro
 #[cfg(test)]
 mod tests {
     use super::*;
+    use plugin_common::admin::{constant_time_eq, is_loopback_host};
 
     #[test]
     fn loopback_host_accepts_only_this_machine() {
@@ -363,11 +292,11 @@ mod tests {
 
     #[test]
     fn bearer_scheme_is_case_insensitive_and_the_token_is_not() {
-        assert_eq!(bearer_token("Bearer abc"), Some("abc"));
-        assert_eq!(bearer_token("bearer abc"), Some("abc"));
-        assert_eq!(bearer_token("BEARER abc"), Some("abc"));
-        assert_eq!(bearer_token("Basic abc"), None);
-        assert_eq!(bearer_token("abc"), None);
+        assert_eq!(admin::bearer_token("Bearer abc"), Some("abc"));
+        assert_eq!(admin::bearer_token("bearer abc"), Some("abc"));
+        assert_eq!(admin::bearer_token("BEARER abc"), Some("abc"));
+        assert_eq!(admin::bearer_token("Basic abc"), None);
+        assert_eq!(admin::bearer_token("abc"), None);
         assert!(constant_time_eq(b"abc", b"abc"));
         assert!(!constant_time_eq(b"abc", b"abd"));
         assert!(!constant_time_eq(b"ab", b"abc"));

@@ -21,7 +21,6 @@ mod http;
 mod kinds;
 mod routes;
 mod rpc;
-mod service;
 mod version;
 
 use std::io::Write;
@@ -81,6 +80,7 @@ struct Options {
     mode: Mode,
     idle_exit: Duration,
     reuse: bool,
+    token_stdin: bool,
 }
 
 impl Options {
@@ -91,6 +91,7 @@ impl Options {
         let mut port: Option<u16> = None;
         let mut weave_node = false;
         let mut reuse = false;
+        let mut token_stdin = false;
         let mut idle_secs = 600u64;
 
         while let Some(arg) = args.next() {
@@ -119,6 +120,12 @@ impl Options {
                     }
                     reuse = true;
                 }
+                "--token-stdin" => {
+                    if inline.is_some() {
+                        return Err("--token-stdin takes no value (see --help)".to_string());
+                    }
+                    token_stdin = true;
+                }
                 "--listen" => {
                     let raw = value(&mut args, "--listen", inline)?;
                     listen = Some(raw.parse().map_err(|err| format!("--listen {raw}: {err}"))?);
@@ -137,17 +144,16 @@ impl Options {
         }
 
         if weave_node {
-            if listen.is_some() || host.is_some() || port.is_some() || reuse {
-                return Err(
-                    "--weave-node binds its own loopback HTTP port; --listen/--host/--port/--reuse are \
-                     standalone-only"
-                        .to_string(),
-                );
+            if listen.is_some() || host.is_some() || port.is_some() || reuse || token_stdin {
+                return Err("--weave-node binds its own loopback HTTP port; --listen/--host/--port/--reuse/\
+                     --token-stdin are standalone-only"
+                    .to_string());
             }
             return Ok(Some(Options {
                 mode: Mode::WeaveNode,
                 idle_exit: Duration::from_secs(idle_secs),
                 reuse,
+                token_stdin,
             }));
         }
 
@@ -159,7 +165,12 @@ impl Options {
         if let Some(port) = port {
             listen.set_port(port);
         }
-        Ok(Some(Options { mode: Mode::Listen(listen), idle_exit: Duration::from_secs(idle_secs), reuse }))
+        Ok(Some(Options {
+            mode: Mode::Listen(listen),
+            idle_exit: Duration::from_secs(idle_secs),
+            reuse,
+            token_stdin,
+        }))
     }
 }
 
@@ -185,7 +196,20 @@ fn main() -> ExitCode {
     };
     graphs::init(options.idle_exit);
     let result = match options.mode {
-        Mode::Listen(addr) => serve_standalone(options, addr),
+        Mode::Listen(addr) => {
+            if let Err(message) = validate_bind(addr, options.token_stdin) {
+                eprintln!("brocart: {message}");
+                return ExitCode::from(2);
+            }
+            let token = match startup_token(&options) {
+                Ok(token) => token,
+                Err(message) => {
+                    eprintln!("brocart: {message}");
+                    return ExitCode::from(2);
+                }
+            };
+            serve_standalone(options, addr, token)
+        }
         Mode::WeaveNode => serve_weave_node(options),
     };
     match result {
@@ -195,6 +219,23 @@ fn main() -> ExitCode {
             ExitCode::from(3)
         }
     }
+}
+
+/// Refuse a standalone bind outside loopback unless `--token-stdin` supplies
+/// a non-empty bearer token.
+fn validate_bind(addr: SocketAddr, token_stdin: bool) -> Result<(), String> {
+    if !addr.ip().is_loopback() && !token_stdin {
+        return Err(format!("--listen {addr} binds a non-loopback address and requires --token-stdin"));
+    }
+    Ok(())
+}
+
+/// `--token-stdin`: one trimmed non-empty token line from stdin.
+fn startup_token(options: &Options) -> Result<Option<Arc<str>>, String> {
+    if options.token_stdin {
+        return plugin_common::admin::read_token_stdin().map(|token| Some(Arc::<str>::from(token)));
+    }
+    Ok(None)
 }
 
 /// Publish `<state_dir>/brocart.json` after the listener is bound.
@@ -207,11 +248,17 @@ fn publish_discovery(address: &SocketAddr) -> Result<RecordGuard, String> {
     Ok(guard)
 }
 
-fn serve_standalone(options: Options, addr: SocketAddr) -> Result<(), String> {
-    // A second start finds the first and exits (port 0, or --reuse). An
-    // explicit port without --reuse is taken as a request for another host.
+/// Whether a discovery record names an instance of this exact plugin build.
+fn reusable(record: &ServiceRecord) -> bool {
+    record.version == version::CRATE_VERSION
+        && record.engine_version.as_deref() == Some(version::OKFGRAPH_VERSION)
+}
+
+fn serve_standalone(options: Options, addr: SocketAddr, token: Option<Arc<str>>) -> Result<(), String> {
+    // A second start finds the first and exits (port 0, or --reuse), but only
+    // when it is the same Brocart/OKFgraph build.
     if options.reuse || addr.port() == 0 {
-        if let Some(record) = discovery::find_running(SERVICE_NAME) {
+        if let Some(record) = discovery::find_running(SERVICE_NAME).filter(reusable) {
             println!("{}", json!({"url": record.url, "pid": record.pid}));
             let _ = std::io::stdout().flush();
             return Ok(());
@@ -226,7 +273,7 @@ fn serve_standalone(options: Options, addr: SocketAddr) -> Result<(), String> {
             tokio::net::TcpListener::bind(addr).await.map_err(|err| format!("cannot bind {addr}: {err}"))?;
         let address = listener.local_addr().map_err(|err| format!("cannot read the bound address: {err}"))?;
         let (shutdown, stop) = tokio::sync::watch::channel(false);
-        let app = Arc::new(routes::App { bound: address, shutdown });
+        let app = Arc::new(routes::App { bound: address, token, shutdown, service_mode: false });
         let discovery = publish_discovery(&address)?;
         println!("{}", json!({"url": format!("http://{address}"), "pid": std::process::id()}));
         let _ = std::io::stdout().flush();
@@ -283,7 +330,12 @@ fn serve_weave_node(options: Options) -> Result<(), String> {
                 if addr_tx.send(Ok(address)).is_err() {
                     return Ok(());
                 }
-                let app = Arc::new(routes::App { bound: address, shutdown: shutdown_for_http });
+                let app = Arc::new(routes::App {
+                    bound: address,
+                    token: None,
+                    shutdown: shutdown_for_http,
+                    service_mode: true,
+                });
                 let router = routes::router(app).layer(axum::middleware::from_fn(routes::loopback_host_only));
                 axum::serve(listener, router)
                     .with_graceful_shutdown(watch_stop(stop))
@@ -318,7 +370,16 @@ fn serve_weave_node(options: Options) -> Result<(), String> {
         options.idle_exit.as_secs()
     );
 
-    let service_result = service::run(&crate::kinds::WEAVE_NODES);
+    let service_result = plugin_common::service::run(
+        &crate::kinds::WEAVE_NODES,
+        plugin_common::service::ServiceConfig {
+            contracts: "{\"okf-ops\": \"1\"}",
+            rpc: Some(crate::rpc::handle_cancellable),
+            detach: Some(crate::kinds::detach),
+        },
+    );
+    // `service::run` cancels and joins detached/RPC workers before returning;
+    // stop every graph owner and release embroider pins now.
     graphs::manager().shutdown_all();
     let _ = shutdown.send(true);
     let http_result = handle.join().unwrap_or_else(|_| Err("HTTP thread panicked".to_string()));

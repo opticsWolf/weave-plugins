@@ -188,28 +188,20 @@ fn file_import_and_traverse_work_through_rpc() {
 }
 
 #[test]
-fn unscoped_v1_endpoint_is_used_when_admin_load_is_refused() {
+fn a_refused_admin_load_fails_graph_open_without_an_unscoped_fallback() {
     let stub = StubEmbroider::start_with("google/embeddinggemma-2", 512, true);
     let mut host = Host::start_with_embroider(&["--listen", "127.0.0.1:0", "--idle-exit", "0"], &stub);
     let dir = tempfile::tempdir().expect("tempdir");
     let db = db_path(&dir);
 
     let handle = host.post("/graphs/ensure", &json!({"db_path": db}).to_string());
-    assert_eq!(handle.status, 200, "{}", handle.body);
-    assert!(stub.admin_loads() >= 1, "admin/load was attempted");
-    assert!(stub.models_requests() >= 1, "unscoped /v1/models was probed as the fallback");
-
-    let ingest = host.rpc(
-        "brocart.ingest",
-        json!({
-            "db_path": db,
-            "kind": "thoughts",
-            "thoughts": "A lighthouse warns ships away from the rocks.",
-            "topic": "sea",
-        }),
-    );
-    assert!(ingest["concept_id"].as_str().is_some(), "{ingest}");
-    assert!(stub.embed_requests() >= 1);
+    assert_eq!(handle.status, 400, "{}", handle.body);
+    let error = handle.json()["error"].as_str().unwrap_or_default().to_string();
+    assert!(error.contains("embroider"), "{error}");
+    assert!(error.contains("admin/load"), "{error}");
+    assert_eq!(stub.admin_loads(), 1, "admin/load was attempted once");
+    assert_eq!(stub.models_requests(), 0, "no unscoped /v1/models fallback is probed");
+    assert!(host.rpc("brocart.graphs", json!({})).as_array().is_some_and(Vec::is_empty));
 
     let status = host.shutdown().expect("clean shutdown");
     assert_eq!(status.code(), Some(0));
@@ -334,7 +326,7 @@ fn image_ingest_embeds_through_the_embroider_vision_lane() {
     let ingested = host.rpc(
         "brocart.op",
         json!({
-            "db_path": db, "op": "ingest",
+            "db_path": db, "bundle_root": bundle.to_string_lossy(), "op": "ingest",
             "params": {
                 "kind": "image", "image_path": image.to_string_lossy(),
                 "mode": "omni", "caption": "a sales chart", "concept_id": "images/chart",
@@ -364,7 +356,7 @@ fn missing_image_and_rerank_models_fail_per_call_not_at_graph_open() {
     let alpha = host.rpc(
         "brocart.ingest",
         json!({
-            "db_path": db, "kind": "thoughts",
+            "db_path": db, "bundle_root": bundle.to_string_lossy(), "kind": "thoughts",
             "thoughts": "alpha retrieval notes", "title": "Alpha", "topic": "missing",
         }),
     );
@@ -373,8 +365,8 @@ fn missing_image_and_rerank_models_fail_per_call_not_at_graph_open() {
     let rerank = host.rpc_answer(
         "brocart.search",
         json!({
-            "db_path": db, "query": "alpha", "target": "concepts",
-            "rank": "cross", "limit": 5,
+            "db_path": db, "bundle_root": bundle.to_string_lossy(), "query": "alpha",
+            "target": "concepts", "rank": "cross", "limit": 5,
         }),
     );
     let error = rerank["error"]["message"].as_str().unwrap_or_default();
@@ -387,7 +379,7 @@ fn missing_image_and_rerank_models_fail_per_call_not_at_graph_open() {
     let image_error = host.rpc_answer(
         "brocart.op",
         json!({
-            "db_path": db, "op": "ingest",
+            "db_path": db, "bundle_root": bundle.to_string_lossy(), "op": "ingest",
             "params": {
                 "kind": "image", "image_path": image.to_string_lossy(),
                 "mode": "omni", "caption": "a sales chart", "concept_id": "images/chart",
@@ -398,6 +390,8 @@ fn missing_image_and_rerank_models_fail_per_call_not_at_graph_open() {
     assert!(error.contains("CONFIG_INVALID"), "{image_error}");
     assert!(error.contains("image"), "{image_error}");
     assert!(error.contains("google/embeddinggemma-2-vision"), "{image_error}");
+    assert_eq!(stub.admin_loads(), 3, "text and both refused optional lanes were attempted");
+    assert_eq!(stub.models_requests(), 0, "no unscoped /v1/models fallback is probed");
     assert_eq!(stub.image_requests(), 0, "missing image model never reached the image POST");
     assert_eq!(stub.rerank_requests(), 0, "missing rerank model never reached the rerank POST");
 
@@ -428,6 +422,85 @@ fn malformed_requests_and_bad_params_are_refused() {
     let answer = host.rpc_answer("brocart.search", json!({"db_path": db, "query": "x", "target": "bogus"}));
     assert!(answer.get("error").is_some(), "{answer}");
 
+    // Graph controls are validated strictly against the ladder.
+    let bad_ensure = host.post("/graphs/ensure", &json!({"db_path": db, "embedding_dim": 17}).to_string());
+    assert_eq!(bad_ensure.status, 400, "{}", bad_ensure.body);
+    assert!(bad_ensure.json()["error"].as_str().unwrap_or_default().contains("embedding_dim"));
+    let bad_rpc = host.rpc_answer("brocart.ensure", json!({"db_path": db, "embedding_dim": 17}));
+    assert_eq!(bad_rpc["error"]["code"], -32602, "{bad_rpc}");
+    let bad_op = host.rpc_answer(
+        "brocart.op",
+        json!({"db_path": db, "embedding_dim": 17, "op": "list_directory", "params": {}}),
+    );
+    assert_eq!(bad_op["error"]["code"], -32602, "{bad_op}");
+
     let status = host.shutdown().expect("clean shutdown");
     assert_eq!(status.code(), Some(0));
+}
+
+#[test]
+fn optional_lane_server_errors_fail_graph_open_instead_of_being_disabled() {
+    let stub = StubEmbroider::start_text_only_with_status(500);
+    let mut host = Host::start_with_embroider(&["--listen", "127.0.0.1:0", "--idle-exit", "0"], &stub);
+    let dir = tempfile::tempdir().expect("tempdir");
+    let db = db_path(&dir);
+
+    let answer = host.post("/graphs/ensure", &json!({"db_path": db}).to_string());
+    assert_eq!(answer.status, 400, "{}", answer.body);
+    let error = answer.json()["error"].as_str().unwrap_or_default().to_string();
+    assert!(error.contains("image lane"), "{error}");
+    assert!(error.contains("500"), "{error}");
+    assert_eq!(stub.models_requests(), 0, "no unscoped fallback");
+    assert!(host.rpc("brocart.graphs", json!({})).as_array().is_some_and(Vec::is_empty));
+    let status = host.shutdown().expect("clean shutdown");
+    assert_eq!(status.code(), Some(0));
+
+    // Transport/auth failures on the text view fail open as well.
+    let refused = StubEmbroider::start_failing_admin(503);
+    let mut host = Host::start_with_embroider(&["--listen", "127.0.0.1:0", "--idle-exit", "0"], &refused);
+    let dir = tempfile::tempdir().expect("tempdir");
+    let db = db_path(&dir);
+    let answer = host.post("/graphs/ensure", &json!({"db_path": db}).to_string());
+    assert_eq!(answer.status, 400, "{}", answer.body);
+    assert!(answer.json()["error"].as_str().unwrap_or_default().contains("503"), "{}", answer.body);
+
+    let status = host.shutdown().expect("clean shutdown");
+    assert_eq!(status.code(), Some(0));
+}
+
+#[test]
+fn closing_every_graph_unloads_shared_embroider_views_once() {
+    let stub = StubEmbroider::start();
+    let mut host = Host::start_with_embroider(&["--listen", "127.0.0.1:0", "--idle-exit", "0"], &stub);
+    let dir1 = tempfile::tempdir().expect("tempdir1");
+    let dir2 = tempfile::tempdir().expect("tempdir2");
+    let db1 = db_path(&dir1);
+    let db2 = db_path(&dir2);
+
+    let first = host.post("/graphs/ensure", &json!({"db_path": db1}).to_string());
+    assert_eq!(first.status, 200, "{}", first.body);
+    assert_eq!(stub.admin_loads(), 3, "text, image and rerank lanes load once");
+    assert_eq!(stub.admin_unloads(), 0);
+
+    let second = host.post("/graphs/ensure", &json!({"db_path": db2}).to_string());
+    assert_eq!(second.status, 200, "{}", second.body);
+    assert_eq!(stub.admin_loads(), 3, "the second graph refcounts the cached views");
+    assert_eq!(stub.admin_unloads(), 0);
+
+    let closed = host.rpc("brocart.close", json!({"db_path": db1}));
+    assert_eq!(closed["ok"], true, "{closed}");
+    assert_eq!(stub.admin_unloads(), 0, "the second graph still holds the views");
+
+    let closed = host.rpc("brocart.close", json!({"db_path": db2}));
+    assert_eq!(closed["ok"], true, "{closed}");
+    assert_eq!(stub.admin_unloads(), 3, "the last release unloads each view");
+
+    // Reopening after unload loads fresh views.
+    let third = host.post("/graphs/ensure", &json!({"db_path": db1}).to_string());
+    assert_eq!(third.status, 200, "{}", third.body);
+    assert_eq!(stub.admin_loads(), 6, "reopen loaded fresh views");
+
+    let status = host.shutdown().expect("clean shutdown");
+    assert_eq!(status.code(), Some(0));
+    assert_eq!(stub.admin_unloads(), 6, "shutdown_all releases the last graph's pins");
 }

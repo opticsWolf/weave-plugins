@@ -29,11 +29,16 @@ struct Service {
 
 impl Service {
     fn start(stub: &StubEmbroider) -> Service {
+        Service::start_with_env(stub, &[])
+    }
+
+    fn start_with_env(stub: &StubEmbroider, env: &[(&str, &str)]) -> Service {
         let temp = tempfile::tempdir().expect("tempdir");
         let state_dir = temp.path().join("state");
         std::fs::create_dir_all(&state_dir).expect("state dir");
         stub.publish_discovery(&state_dir);
-        let mut child = Command::new(env!("CARGO_BIN_EXE_brocart"))
+        let mut command = Command::new(env!("CARGO_BIN_EXE_brocart"));
+        command
             .arg("--weave-node")
             .arg("--idle-exit")
             .arg("0")
@@ -42,9 +47,11 @@ impl Service {
             .env_remove("BROCART_EMBROIDER")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .expect("cannot start brocart --weave-node");
+            .stderr(Stdio::piped());
+        for (key, value) in env {
+            command.env(key, value);
+        }
+        let mut child = command.spawn().expect("cannot start brocart --weave-node");
         let stdin = child.stdin.take().expect("no stdin pipe");
         let stdout = child.stdout.take().expect("no stdout pipe");
         let (tx, rx) = mpsc::channel();
@@ -249,6 +256,17 @@ fn service_handshakes_describes_and_publishes_discovery() {
     assert_eq!(health["engine"], "brocart", "{health}");
     assert_eq!(health["exposed"], false, "{health}");
 
+    // Weave owns the process lifetime in service mode: an HTTP shutdown is
+    // refused and the service keeps serving until `bye`.
+    let refused = harness::http_post(address, "/admin/shutdown", "{}").expect("POST /admin/shutdown");
+    assert_eq!(refused.status, 403, "{}", refused.body);
+    assert!(
+        refused.json()["error"].as_str().unwrap_or_default().contains("service mode"),
+        "{}",
+        refused.body
+    );
+    assert_eq!(harness::http_get(address, "/health").expect("health after refusal").status, 200);
+
     service.send_frame(json!({"op": "bye"}));
     assert_eq!(service.wait_exit(Duration::from_secs(30)).code(), Some(0));
     assert!(!service.discovery_path().exists(), "discovery is removed on a clean exit");
@@ -307,7 +325,7 @@ fn every_kind_computes_through_the_graph_owner_and_stub_embroider() {
     assert!(concept_id.starts_with("thoughts/animals/"), "{concept_id}");
     assert!(stub.embed_requests() >= 1);
     let returned_handle = output_json(&ingest, "knowledge_graph");
-    assert_eq!(returned_handle["db_path"], Json::String(db.clone()));
+    assert_eq!(returned_handle, handle, "the full knowledge_graph handle passes through");
 
     // brocart.okf_query returns hits and a readable context block.
     let query = service.compute_ok(
@@ -489,6 +507,76 @@ fn detached_reembed_and_rpc_frames_share_the_service() {
     service.send_frame(json!({"op": "bye"}));
     assert_eq!(service.wait_exit(Duration::from_secs(30)).code(), Some(0));
     assert!(!service.discovery_path().exists());
+}
+
+#[test]
+fn rpc_cancel_cancels_a_reembed_job_and_frees_the_graph() {
+    let stub = StubEmbroider::start();
+    let mut service = Service::start_with_env(&stub, &[("OKFGRAPH_JOB_TEST_DELAY_MS", "800")]);
+    let (hello, _) = service.recv(Duration::from_secs(30));
+    assert_eq!(hello["op"], "hello");
+    let dir = tempfile::tempdir().expect("tempdir");
+    let db = dir.path().join("graph.db").to_string_lossy().into_owned();
+
+    let graph =
+        service.compute_ok("brocart.knowledge_graph", vec![], json!({"db_path": db, "embedding_dim": "512"}));
+    let handle = output_json(&graph, "knowledge");
+    let ingest = service.compute_ok(
+        "brocart.okf_ingest",
+        vec![
+            ("knowledge_graph".to_string(), Value::Json(handle.clone())),
+            (
+                "sources".to_string(),
+                Value::Json(json!([{"text": "A heron waits beside the pond.", "title": "Heron"}])),
+            ),
+        ],
+        json!({}),
+    );
+    assert_eq!(output(&ingest, "ingested_count"), &Value::Int(1));
+
+    // `brocart.reembed` runs as an OKFgraph `/jobs/reembed` job; `rpc_cancel`
+    // sets its flag and the service posts `/jobs/{id}/cancel`.
+    service.send_frame(json!({
+        "op": "rpc",
+        "id": 31,
+        "method": "brocart.reembed",
+        "params": {"db_path": db, "images": "strict"},
+    }));
+    std::thread::sleep(Duration::from_millis(150));
+    service.send_frame(json!({"op": "rpc_cancel", "id": 31}));
+    let (cancelled, _) = loop {
+        let frame = service.recv(Duration::from_secs(30));
+        if frame.0["op"] == "rpc_result" && frame.0["id"] == 31 {
+            break frame;
+        }
+    };
+    assert!(cancelled.get("error").is_some(), "cancelled reembed reports an error: {cancelled}");
+    assert!(cancelled["error"]["message"].as_str().unwrap_or_default().contains("cancelled"), "{cancelled}");
+
+    // The graph's op lock is free again: a write op succeeds afterwards.
+    service.send_frame(json!({
+        "op": "rpc",
+        "id": 32,
+        "method": "brocart.ingest",
+        "params": {
+            "db_path": db,
+            "kind": "thoughts",
+            "thoughts": "The heron is a patient wading bird.",
+            "title": "Heron II",
+            "topic": "birds",
+        },
+    }));
+    let (after, _) = loop {
+        let frame = service.recv(Duration::from_secs(30));
+        if frame.0["op"] == "rpc_result" && frame.0["id"] == 32 {
+            break frame;
+        }
+    };
+    assert!(after.get("error").is_none(), "op lock after cancel: {after}");
+    assert!(after["result"]["concept_id"].as_str().is_some(), "{after}");
+
+    service.send_frame(json!({"op": "bye"}));
+    assert_eq!(service.wait_exit(Duration::from_secs(30)).code(), Some(0));
 }
 
 #[test]

@@ -18,7 +18,7 @@ use weave_node::prelude::*;
 use weave_node::{json, Inputs, Json};
 
 use crate::convert::ConverterPool;
-use crate::service::{DetachedContext, DetachedJob};
+use plugin_common::service::{DetachedContext, DetachedJob};
 
 /// The shared warm converter pool used by the node kind (the HTTP host owns
 /// the same instance through [`install_pool`]).
@@ -32,7 +32,10 @@ pub fn install_pool(pool: Arc<ConverterPool>) {
 
 /// The process-wide converter pool, opening the default one lazily.
 pub fn shared_pool() -> Arc<ConverterPool> {
-    POOL.get_or_init(|| Arc::new(ConverterPool::new(None, Duration::from_secs(600)))).clone()
+    POOL.get_or_init(|| {
+        Arc::new(ConverterPool::new(None, Duration::from_secs(600), bobine::config::Device::Auto))
+    })
+    .clone()
 }
 
 /// Convert a PDF, Office document, JATS/HTML or text file to Markdown with

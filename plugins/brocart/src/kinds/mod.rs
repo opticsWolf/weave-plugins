@@ -18,7 +18,7 @@ pub mod views;
 
 use weave_node::Inputs;
 
-use crate::service::{DetachedContext, DetachedJob};
+use plugin_common::service::{DetachedContext, DetachedJob};
 
 pub use ingest::OkfIngestNode;
 pub use knowledge_graph::KnowledgeGraphNode;
@@ -107,6 +107,20 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn search_rank_options_include_cross() {
+        let search = kinds().into_iter().find(|d| d["kind"] == "brocart.search").expect("search declaration");
+        let rank = search["controls"]
+            .as_array()
+            .expect("controls")
+            .iter()
+            .find(|c| c["name"] == "rank")
+            .expect("rank control");
+        let options: Vec<&str> =
+            rank["options"].as_array().expect("options").iter().filter_map(|o| o["value"].as_str()).collect();
+        assert_eq!(options, ["auto", "cross", "none"]);
     }
 
     #[test]

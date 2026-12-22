@@ -22,6 +22,7 @@
 use std::io::{Read, Write};
 use std::net::{TcpStream, ToSocketAddrs};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
@@ -103,7 +104,9 @@ pub fn write_record(name: &str, record: &ServiceRecord) -> std::io::Result<PathB
 pub fn write_record_in(dir: &Path, name: &str, record: &ServiceRecord) -> std::io::Result<PathBuf> {
     std::fs::create_dir_all(dir)?;
     let path = record_path_in(dir, name);
-    let tmp = dir.join(format!(".{name}.json.{}.tmp", std::process::id()));
+    static NEXT_TEMP: AtomicU64 = AtomicU64::new(0);
+    let unique = NEXT_TEMP.fetch_add(1, Ordering::Relaxed);
+    let tmp = dir.join(format!(".{name}.json.{}.{}.tmp", std::process::id(), unique));
     let mut bytes = serde_json::to_vec_pretty(record)
         .map_err(|err| std::io::Error::new(std::io::ErrorKind::InvalidData, err))?;
     bytes.push(b'\n');
@@ -238,8 +241,18 @@ pub fn connect_or_spawn_in(
     if let Some(record) = find_running_in(dir, name) {
         return Ok(record);
     }
-    spawn()?;
     let deadline = Instant::now() + timeout;
+    let lock = acquire_spawn_lock(dir, name, deadline)?;
+    // Another caller may have spawned while this one waited for the lock.
+    if let Some(record) = find_running_in(dir, name) {
+        drop(lock);
+        return Ok(record);
+    }
+    let spawn_result = spawn();
+    if let Err(message) = spawn_result {
+        drop(lock);
+        return Err(message);
+    }
     loop {
         if let Some(record) = find_running_in(dir, name) {
             return Ok(record);
@@ -248,6 +261,47 @@ pub fn connect_or_spawn_in(
             return Err(format!("{name}: no healthy instance appeared within {} ms", timeout.as_millis()));
         }
         std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+/// A per-service spawn lock file, removed on drop. One caller spawns while
+/// others wait and then find the running instance.
+struct SpawnLock {
+    path: PathBuf,
+}
+
+impl Drop for SpawnLock {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.path);
+    }
+}
+
+fn acquire_spawn_lock(dir: &Path, name: &str, deadline: Instant) -> Result<SpawnLock, String> {
+    std::fs::create_dir_all(dir).map_err(|err| format!("cannot create discovery directory: {err}"))?;
+    let path = dir.join(format!(".{name}.spawn.lock"));
+    loop {
+        match std::fs::OpenOptions::new().write(true).create_new(true).open(&path) {
+            Ok(mut file) => {
+                let _ = file.write_all(std::process::id().to_string().as_bytes());
+                return Ok(SpawnLock { path });
+            }
+            Err(err) if err.kind() == std::io::ErrorKind::AlreadyExists => {
+                // A lock whose owner died is stale.
+                if let Ok(contents) = std::fs::read_to_string(&path) {
+                    if let Ok(pid) = contents.trim().parse::<u32>() {
+                        if pid != 0 && !process_alive(pid) {
+                            let _ = std::fs::remove_file(&path);
+                            continue;
+                        }
+                    }
+                }
+                if Instant::now() >= deadline {
+                    return Err(format!("{name}: timed out waiting for another instance to start"));
+                }
+                std::thread::sleep(Duration::from_millis(25));
+            }
+            Err(err) => return Err(format!("cannot lock spawn for {name}: {err}")),
+        }
     }
 }
 
@@ -539,5 +593,63 @@ mod tests {
         let err = connect_or_spawn_in(dir.path(), "embroider", Duration::from_millis(100), || Ok(()))
             .expect_err("nothing appeared");
         assert!(err.contains("no healthy instance"), "{err}");
+    }
+
+    #[test]
+    fn concurrent_spawners_elect_one_spawner_and_waiter_reuses_it() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        // Hold the spawn lock as if another live process owns the start.
+        let path = dir.path().join(".embroider.spawn.lock");
+        std::fs::write(&path, std::process::id().to_string()).expect("write live lock");
+        let start = Instant::now();
+        let err = connect_or_spawn_in(dir.path(), "embroider", Duration::from_millis(150), || {
+            panic!("must wait on the live spawn lock instead of spawning")
+        })
+        .expect_err("busy spawn lock times out");
+        assert!(start.elapsed() >= Duration::from_millis(100), "{err}");
+        assert!(err.contains("timed out"), "{err}");
+        assert!(path.is_file(), "a live owner's lock stays");
+
+        // A lock whose pid is dead is stale and recovered.
+        std::fs::write(&path, u32::MAX.to_string()).expect("write dead lock");
+        let server = HealthServer::start();
+        let url = server.url.clone();
+        let record = record(&url, std::process::id());
+        let started = connect_or_spawn_in(dir.path(), "embroider", Duration::from_secs(5), || {
+            write_record_in(dir.path(), "embroider", &record).map(|_| ()).map_err(|err| err.to_string())
+        })
+        .expect("stale lock recovered");
+        assert_eq!(started.url, server.url);
+        assert!(!path.exists(), "spawn lock is removed after use");
+    }
+
+    #[test]
+    fn writes_leave_no_temporary_files_and_readers_see_complete_records() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let a = record("http://127.0.0.1:1111", std::process::id());
+        let b = record("http://127.0.0.1:2222", std::process::id());
+        let writer_dir = dir.path().to_path_buf();
+        let writer = thread::spawn(move || {
+            for i in 0..50 {
+                write_record_in(&writer_dir, "embroider", if i % 2 == 0 { &a } else { &b }).expect("write");
+            }
+        });
+        for _ in 0..50 {
+            if let Some(read) = read_record_in(dir.path(), "embroider") {
+                assert!(
+                    read.url == "http://127.0.0.1:1111" || read.url == "http://127.0.0.1:2222",
+                    "{}",
+                    read.url
+                );
+            }
+        }
+        writer.join().expect("writer thread");
+        let leftovers: Vec<String> = std::fs::read_dir(dir.path())
+            .expect("read dir")
+            .filter_map(|entry| entry.ok())
+            .map(|entry| entry.file_name().to_string_lossy().into_owned())
+            .filter(|name| name.contains(".tmp"))
+            .collect();
+        assert!(leftovers.is_empty(), "temporary files left behind: {leftovers:?}");
     }
 }

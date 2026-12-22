@@ -35,12 +35,15 @@ pub struct StubState {
     pub allowed_models: Option<HashSet<String>>,
     pub next_view: usize,
     pub admin_loads: usize,
+    pub admin_unloads: usize,
     pub embed_requests: usize,
     pub image_requests: usize,
     pub rerank_requests: usize,
     pub tokenize_requests: usize,
     pub models_requests: usize,
     pub fail_load: bool,
+    pub fail_load_status: u16,
+    pub disallowed_status: u16,
     pub embed_batches: Vec<usize>,
     pub rerank_bodies: Vec<Json>,
 }
@@ -61,21 +64,34 @@ impl StubEmbroider {
     }
 
     pub fn start_with(model_id: &str, dim: i64, fail_load: bool) -> StubEmbroider {
-        StubEmbroider::start_config(model_id, dim, fail_load, None)
+        let fail_status = if fail_load { 401 } else { 0 };
+        StubEmbroider::start_config(model_id, dim, fail_status, None, 400)
     }
 
     /// A host that serves only the default text model; image and rerank loads
-    /// are refused so graph open must still succeed and lane calls fail later.
+    /// are refused with HTTP 400 so the optional lanes are disabled.
     pub fn start_text_only() -> StubEmbroider {
+        StubEmbroider::start_text_only_with_status(400)
+    }
+
+    /// Like [`StubEmbroider::start_text_only`] but missing optional models are
+    /// refused with *status* (for example 500 to check it is not swallowed).
+    pub fn start_text_only_with_status(status: u16) -> StubEmbroider {
         let allowed = HashSet::from(["google/embeddinggemma-2".to_string()]);
-        StubEmbroider::start_config("google/embeddinggemma-2", 512, false, Some(allowed))
+        StubEmbroider::start_config("google/embeddinggemma-2", 512, 0, Some(allowed), status)
+    }
+
+    /// A host whose `/admin/load` answers *status* (non-zero fails every load).
+    pub fn start_failing_admin(status: u16) -> StubEmbroider {
+        StubEmbroider::start_config("google/embeddinggemma-2", 512, status, None, 400)
     }
 
     fn start_config(
         model_id: &str,
         dim: i64,
-        fail_load: bool,
+        fail_load_status: u16,
         allowed_models: Option<HashSet<String>>,
+        disallowed_status: u16,
     ) -> StubEmbroider {
         let listener = TcpListener::bind(("127.0.0.1", 0)).expect("bind stub embroider");
         let address = listener.local_addr().expect("stub address");
@@ -83,7 +99,9 @@ impl StubEmbroider {
         let url = format!("http://{address}");
         let state = Arc::new(Mutex::new(StubState {
             fallback: Some((model_id.to_string(), dim)),
-            fail_load,
+            fail_load: fail_load_status != 0,
+            fail_load_status,
+            disallowed_status,
             allowed_models,
             ..StubState::default()
         }));
@@ -122,6 +140,10 @@ impl StubEmbroider {
 
     pub fn admin_loads(&self) -> usize {
         self.state.lock().unwrap_or_else(|e| e.into_inner()).admin_loads
+    }
+
+    pub fn admin_unloads(&self) -> usize {
+        self.state.lock().unwrap_or_else(|e| e.into_inner()).admin_unloads
     }
 
     pub fn embed_requests(&self) -> usize {
@@ -249,7 +271,8 @@ fn route(
         ("POST", "/admin/load") => {
             st.admin_loads += 1;
             if st.fail_load {
-                return (401, json!({"error": {"message": "valid bearer token required"}}));
+                let status = st.fail_load_status;
+                return (status, json!({"error": {"message": "valid bearer token required"}}));
             }
             let model_id = request
                 .get("model_id")
@@ -258,8 +281,9 @@ fn route(
                 .to_string();
             if let Some(allowed) = &st.allowed_models {
                 if !allowed.contains(&model_id) {
+                    let status = st.disallowed_status;
                     return (
-                        400,
+                        status,
                         json!({"error": {"message": format!("model '{model_id}' is not available on this host")}}),
                     );
                 }
@@ -291,11 +315,22 @@ fn route(
                 }),
             )
         }
+        ("POST", "/admin/unload") => {
+            st.admin_unloads += 1;
+            let handle = request.get("handle_id").and_then(Json::as_str);
+            if let Some(handle) = handle {
+                st.views.retain(|view| view.handle != handle);
+            } else if let Some(model_id) = request.get("model_id").and_then(Json::as_str) {
+                let dim = request.get("dim").and_then(Json::as_i64);
+                st.views.retain(|view| !(view.model_id == model_id && view.dim == dim));
+            }
+            (200, json!({"ok": true, "unloaded": true}))
+        }
         ("GET", "/v1/models") | ("GET", "/models") => {
-            st.models_requests += 1;
             if let Some(view) = &view {
                 (200, json!({"object": "list", "data": [model_row(view, &st)]}))
             } else {
+                st.models_requests += 1;
                 let rows: Vec<Json> = if st.views.is_empty() {
                     st.fallback
                         .as_ref()

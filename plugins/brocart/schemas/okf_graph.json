@@ -1,0 +1,41 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "okf_graph handle",
+  "description": "A knowledge graph handle: the database path plus the serving owner's endpoint, model and vector space.",
+  "type": "object",
+  "required": ["db_path"],
+  "properties": {
+    "db_path": {
+      "type": "string",
+      "description": "Canonical path of the graph database file."
+    },
+    "url": {
+      "type": "string",
+      "description": "Loopback URL of the serving graph owner."
+    },
+    "bundle_root": {
+      "type": "string",
+      "description": "Directory holding the graph's markdown bundle."
+    },
+    "model_id": {
+      "type": "string",
+      "description": "Embedding model the graph is pinned to."
+    },
+    "embedding_dim": {
+      "type": "integer",
+      "description": "Vector width the graph is built at."
+    },
+    "lane": {
+      "type": "string",
+      "description": "Serving lane (lane B over embroider HTTP)."
+    },
+    "space": {
+      "type": "string",
+      "description": "Identity space string the vectors are pinned to."
+    },
+    "pid": {
+      "type": "integer",
+      "description": "Process id of the serving graph owner."
+    }
+  }
+}

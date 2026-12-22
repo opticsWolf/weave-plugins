@@ -19,6 +19,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use bobine::config::Device;
 use bobine::{ConvertedDocument, ConverterConfig, HybridConverter, ProgressHooks};
 use serde_json::{json, Map, Value};
 
@@ -50,14 +51,16 @@ pub struct Warm {
 pub struct ConverterPool {
     cache_dir: PathBuf,
     idle: Duration,
+    device: Device,
     warm: Mutex<HashMap<String, Arc<Warm>>>,
 }
 
 impl ConverterPool {
-    pub fn new(cache_dir: Option<PathBuf>, idle: Duration) -> Self {
+    pub fn new(cache_dir: Option<PathBuf>, idle: Duration, device: Device) -> Self {
         ConverterPool {
             cache_dir: cache_dir.unwrap_or_else(hub_cache_root),
             idle,
+            device,
             warm: Mutex::new(HashMap::new()),
         }
     }
@@ -70,7 +73,7 @@ impl ConverterPool {
             existing.last_used.store(now_secs(), Ordering::Relaxed);
             return Ok(existing.clone());
         }
-        let config = config_from(settings)?;
+        let config = config_from(settings, self.device)?;
         let converter = HybridConverter::new(config, &self.cache_dir);
         let entry = Arc::new(Warm {
             settings: settings.clone(),
@@ -168,10 +171,14 @@ pub fn canonical_key(settings: &Value) -> String {
 }
 
 /// Settings words over the converter's defaults (Python's
-/// `ConverterConfig(**settings)`).
-fn config_from(settings: &Value) -> Result<ConverterConfig, String> {
+/// `ConverterConfig(**settings)`). `device` is the host's `--device` default
+/// when a request's settings do not name one.
+fn config_from(settings: &Value, device: Device) -> Result<ConverterConfig, String> {
     let mut merged = serde_json::to_value(ConverterConfig::default())
         .map_err(|err| format!("converter defaults: {err}"))?;
+    if let Some(target) = merged.as_object_mut() {
+        target.insert("device".into(), serde_json::to_value(device).unwrap_or(Value::String("auto".into())));
+    }
     if let (Some(target), Some(given)) = (merged.as_object_mut(), settings.as_object()) {
         for (key, value) in given {
             if SETTINGS.contains(&key.as_str()) && !value.is_null() {
@@ -322,7 +329,7 @@ mod tests {
     /// A pool with a converter for `routing_mode: never`. No weights: bobine
     /// opens its ONNX sessions lazily, on the first page that needs one.
     fn pool() -> ConverterPool {
-        ConverterPool::new(Some(std::env::temp_dir()), Duration::from_secs(600))
+        ConverterPool::new(Some(std::env::temp_dir()), Duration::from_secs(600), Device::Auto)
     }
 
     #[test]
@@ -385,10 +392,22 @@ mod tests {
 
     #[test]
     fn the_idle_sweep_closes_an_aged_converter() {
-        let pool = ConverterPool::new(Some(std::env::temp_dir()), Duration::from_secs(600));
+        let pool = ConverterPool::new(Some(std::env::temp_dir()), Duration::from_secs(600), Device::Auto);
         let entry = pool.acquire(&json!({"routing_mode": "never"})).expect("acquire");
         entry.age(601);
         assert_eq!(pool.release_idle(), 1);
         assert!(pool.report().is_empty());
+    }
+
+    #[test]
+    fn pool_device_wires_into_converter_config_and_settings_override() {
+        let cpu = ConverterPool::new(Some(std::env::temp_dir()), Duration::from_secs(600), Device::Cpu);
+        let entry = cpu.acquire(&json!({"routing_mode": "never"})).expect("acquire");
+        let described = describe(&entry.converter.lock().expect("lock"));
+        assert_eq!(described["device_requested"], "cpu", "{described}");
+        let overridden =
+            cpu.acquire(&json!({"routing_mode": "never", "device": "cuda"})).expect("acquire cuda override");
+        let described = describe(&overridden.converter.lock().expect("lock"));
+        assert_eq!(described["device_requested"], "cuda", "{described}");
     }
 }

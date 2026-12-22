@@ -34,9 +34,11 @@ never waits for a converter in use: a busy converter reports `"busy": true`
 with no `describe`.
 
 The admin route is guarded by a loopback `Host` and, whenever a token was
-configured, `Authorization: Bearer <token>`. On a loopback bind every route
-refuses a non-loopback `Host` with `421` (DNS rebinding). A non-loopback bind
-is served as asked but warns on stderr and in `/health` (`exposed: true`).
+configured, `Authorization: Bearer <token>` (legacy token-on-loopback is
+preserved). On a loopback bind every route refuses a non-loopback `Host` with
+`421` (DNS rebinding). A non-loopback bind requires an admin token
+(`--token-stdin`, `BOBINE_PLUGIN_TOKEN` or `SILK_ONNX_TOKEN`) or startup is
+refused; once configured it warns on stderr and in `/health` (`exposed: true`).
 
 ## Flags
 
@@ -45,7 +47,7 @@ is served as asked but warns on stderr and in `/health` (`exposed: true`).
 | `--listen <ADDR>` | `127.0.0.1:0` | standalone bind address; port 0 prints the bound URL as one JSON line on stdout |
 | `--host <HOST>` / `--port <PORT>` | — | overrides the host/port parts of `--listen` |
 | `--weave-node` | — | service-child mode (binds its own loopback HTTP port; nothing else on stdout) |
-| `--device <WORD>` | `auto` | `auto`, `cpu` or `cuda`; echoed by `/health` (`auto` reports as `cpu`). Converter settings keep their own `device` (default `auto`) |
+| `--device <WORD>` | `auto` | `auto`, `cpu` or `cuda`; seeds the converter's default device and is echoed by `/health` (`auto` resolves to `cpu` or `cuda` from the runtime providers; never `auto`). A request's own `settings.device` still overrides it |
 | `--cache-dir <DIR>` | hub default | Hugging Face hub cache (alias `--models-dir`) |
 | `--idle <SECS>` | `600` | close an idle converter after this long; `0` keeps converters until exit |
 | `--token-stdin` | off | read the admin bearer token from one line on stdin (standalone only; EOF on stdin also stops the host) |
@@ -62,6 +64,7 @@ shared library in this order:
 
 1. `ORT_DYLIB_PATH`, when set (must name an existing file);
 2. the installed `opticswolf/embroider` plugin directory,
+   `$WEAVE_USER_PLUGIN_DIR/opticswolf/embroider/` when set, otherwise
    `<home>/.weave/plugins/opticswolf/embroider/` (Weave's plugin install
    layout), searched for the platform's ONNX Runtime shared library;
 3. otherwise startup fails with a message naming `opticswolf/embroider`.

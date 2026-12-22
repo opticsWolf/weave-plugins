@@ -41,7 +41,7 @@ mod routes;
 mod systemone;
 mod vision;
 
-use std::io::{BufRead, Write};
+use std::io::Write;
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -49,6 +49,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use embroider::{DeviceReq, Precision};
+use plugin_common::admin;
 use plugin_common::discovery::{self, RecordGuard, ServiceRecord};
 use serde_json::{json, Value};
 
@@ -107,8 +108,15 @@ ROUTES:
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    if args.len() == 1 && args[0] == "--weave-node" {
-        return run_weave_node();
+    if args.first().map(String::as_str) == Some("--weave-node") {
+        let options = match parse_service_options(args.iter().skip(1).cloned()) {
+            Ok(options) => options,
+            Err(message) => {
+                eprintln!("embroider: {message}");
+                return ExitCode::from(2);
+            }
+        };
+        return run_weave_node(options);
     }
     let options = match Options::parse(args.into_iter()) {
         Ok(Some(options)) => options,
@@ -131,8 +139,13 @@ fn main() -> ExitCode {
             return ExitCode::SUCCESS;
         }
     }
-    // Before the runtime and before anything is served: a host that cannot read
-    // its token must not come up without it.
+    // Before the runtime and before anything is served: a host that cannot
+    // read its token, or binds outside loopback without `--token-stdin`, must
+    // not come up.
+    if let Err(message) = validate_bind(&options) {
+        eprintln!("embroider: {message}");
+        return ExitCode::from(2);
+    }
     let token = match startup_token(&options) {
         Ok(token) => token,
         Err(message) => {
@@ -156,31 +169,45 @@ fn main() -> ExitCode {
     }
 }
 
+/// Refuse a standalone bind outside loopback unless `--token-stdin` supplies
+/// the admin bearer token (Decision #1).
+fn validate_bind(options: &Options) -> Result<(), String> {
+    if !options.listen.ip().is_loopback() && !options.token_stdin {
+        return Err(format!(
+            "--listen {} binds a non-loopback address and requires --token-stdin with a non-empty admin token",
+            options.listen
+        ));
+    }
+    Ok(())
+}
+
+/// `--weave-node` accepts the service-mode defaults plus an optional `--idle`.
+fn parse_service_options(args: impl Iterator<Item = String>) -> Result<Options, String> {
+    let mut options = Options::defaults();
+    let mut args = args.peekable();
+    while let Some(flag) = args.next() {
+        match flag.as_str() {
+            "--idle" => {
+                let raw = args.next().ok_or_else(|| "--idle needs a value (see --help)".to_string())?;
+                let idle: u64 = raw.parse().map_err(|err| format!("--idle {raw}: {err}"))?;
+                options.idle = Duration::from_secs(idle);
+            }
+            other => return Err(format!("--weave-node: unknown option {other} (see --help)")),
+        }
+    }
+    Ok(options)
+}
+
 /// The admin bearer token: `--token-stdin` first, then `SILK_ONNX_TOKEN`.
 ///
 /// It is never printed, logged or published: `/health` says only whether one
 /// guards the admin routes. An empty line or an empty variable is not a token.
 fn startup_token(options: &Options) -> Result<Option<Arc<str>>, String> {
     if options.token_stdin {
-        return read_token_stdin().map(|token| Some(Arc::<str>::from(token)));
+        return admin::read_token_stdin().map(|token| Some(Arc::<str>::from(token)));
     }
     let token = std::env::var("SILK_ONNX_TOKEN").ok().map(|token| token.trim().to_string());
     Ok(token.filter(|token| !token.is_empty()).map(Arc::<str>::from))
-}
-
-/// One line from stdin, trimmed. A manager hands it the token it generated so
-/// the secret never reaches a command line (where every process can read it).
-fn read_token_stdin() -> Result<String, String> {
-    let mut line = String::new();
-    let read = std::io::stdin().lock().read_line(&mut line).map_err(|err| format!("--token-stdin: {err}"))?;
-    if read == 0 {
-        return Err("--token-stdin: stdin closed before a token line".to_string());
-    }
-    let token = line.trim().to_string();
-    if token.is_empty() {
-        return Err("--token-stdin: the token line is empty".to_string());
-    }
-    Ok(token)
 }
 
 /// One parsed command line.
@@ -438,19 +465,7 @@ async fn serve(options: Options, token: Option<Arc<str>>) -> Result<(), String> 
         eprintln!("embroider: WARNING: {warning}");
     }
 
-    if !options.idle.is_zero() {
-        let pool = Arc::clone(&app.pool);
-        let idle = options.idle;
-        let period = Duration::from_secs((idle.as_secs() / 4).clamp(1, 60));
-        tokio::spawn(async move {
-            let mut ticker = tokio::time::interval(period);
-            ticker.tick().await;
-            loop {
-                ticker.tick().await;
-                idle_tick(Arc::clone(&pool), idle).await;
-            }
-        });
-    }
+    spawn_idle_ticker(Arc::clone(&app.pool), options.idle);
 
     // A loopback bind answers loopback names only (DNS rebinding); an
     // address chosen on purpose is served as asked.
@@ -470,8 +485,7 @@ async fn serve(options: Options, token: Option<Arc<str>>) -> Result<(), String> 
 }
 
 /// `--weave-node`: a weave-node 2.0 service child under Weave's plugin host.
-fn run_weave_node() -> ExitCode {
-    let options = Options::defaults();
+fn run_weave_node(options: Options) -> ExitCode {
     let token = match startup_token(&options) {
         Ok(token) => token,
         Err(message) => {
@@ -524,6 +538,8 @@ async fn serve_weave_node(
         .name("embroider-weave-node".to_string())
         .spawn(move || weave_node_reader(out, shutdown))
         .map_err(|err| format!("cannot start the weave-node reader: {err}"))?;
+    // Idle ad-hoc/unpinned views evict in service mode too (Decision #1).
+    spawn_idle_ticker(Arc::clone(&app.pool), options.idle);
 
     let router = routes::router(Arc::clone(&app));
     let router = if address.ip().is_loopback() {
@@ -642,6 +658,22 @@ fn watch_stdin(stop: tokio::sync::watch::Sender<bool>) {
     });
 }
 
+/// Spawn the idle sweep ticker for *pool* (`idle` zero disables it).
+fn spawn_idle_ticker(pool: Arc<models::Pool>, idle: Duration) {
+    if idle.is_zero() {
+        return;
+    }
+    let period = Duration::from_secs((idle.as_secs() / 4).clamp(1, 60));
+    tokio::spawn(async move {
+        let mut ticker = tokio::time::interval(period);
+        ticker.tick().await;
+        loop {
+            ticker.tick().await;
+            idle_tick(Arc::clone(&pool), idle).await;
+        }
+    });
+}
+
 /// One idle tick: unload idle views. Tearing down ONNX sessions runs off the
 /// async threads.
 async fn idle_tick(pool: Arc<models::Pool>, idle: Duration) {
@@ -675,5 +707,69 @@ async fn shutdown_signal() {
     tokio::select! {
         _ = ctrl_c => {}
         _ = terminate => {}
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::identity::Host;
+    use crate::models::{Need, Pool, Session, ViewRequest};
+
+    #[test]
+    fn weave_node_accepts_an_idle_sweep_and_refuses_other_flags() {
+        let options =
+            parse_service_options(["--idle".to_string(), "2".to_string()].into_iter()).expect("idle");
+        assert_eq!(options.idle, Duration::from_secs(2));
+        assert_eq!(options.listen, SocketAddr::from(([127, 0, 0, 1], 0)));
+        assert!(
+            parse_service_options(["--listen".to_string(), "127.0.0.1:0".to_string()].into_iter()).is_err()
+        );
+        assert!(parse_service_options(["--idle".to_string()].into_iter()).is_err());
+        assert!(parse_service_options(["--token-stdin".to_string()].into_iter()).is_err());
+    }
+
+    #[test]
+    fn standalone_non_loopback_bind_requires_token_stdin() {
+        let mut options = Options::defaults();
+        options.listen = SocketAddr::from(([0, 0, 0, 0], 0));
+        let message = validate_bind(&options).expect_err("non-loopback without token-stdin");
+        assert!(message.contains("--token-stdin"), "{message}");
+        options.token_stdin = true;
+        assert!(validate_bind(&options).is_ok());
+    }
+
+    #[tokio::test]
+    async fn the_service_idle_tick_evicts_only_unpinned_views() {
+        let host = Host {
+            device: DeviceReq::Cpu,
+            precision: Precision::Auto,
+            cache_dir: None,
+            revision: None,
+            dim: 0,
+            max_length: None,
+            partner_max_length: None,
+        };
+        let pool =
+            Arc::new(Pool::with_opener(host, Arc::new(|_spec: &crate::models::OpenSpec| Ok(Session::Stub))));
+        let pinned = pool
+            .pin(ViewRequest {
+                dim: Some(512),
+                ..ViewRequest::defaults("google/embeddinggemma-2", Need::Text)
+            })
+            .await
+            .expect("pin 512");
+        let ad_hoc = pool
+            .view_for(ViewRequest {
+                dim: Some(256),
+                ..ViewRequest::defaults("google/embeddinggemma-2", Need::Text)
+            })
+            .await
+            .expect("ad-hoc 256");
+        pinned.age(3600);
+        ad_hoc.age(3600);
+        idle_tick(Arc::clone(&pool), Duration::from_secs(60)).await;
+        assert!(pool.view(&ad_hoc.handle_id).await.is_none(), "unpinned idle view is swept in service mode");
+        assert!(pool.view(&pinned.handle_id).await.is_some(), "pinned view survives the sweep");
     }
 }

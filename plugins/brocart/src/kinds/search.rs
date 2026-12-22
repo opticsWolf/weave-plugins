@@ -12,7 +12,7 @@ use crate::graphs::{self, GraphOptions};
 
 const DECLARATION: &str = include_str!("../../declarations/brocart.search.json");
 const TARGETS: [&str; 3] = ["chunks", "concepts", "images"];
-const RANKS: [&str; 2] = ["auto", "none"];
+const RANKS: [&str; 3] = ["auto", "cross", "none"];
 
 #[derive(Default)]
 pub struct SearchNode {
@@ -48,6 +48,8 @@ impl Compute for SearchNode {
         params.insert("limit".into(), json!(limit));
         if rank == "none" {
             params.insert("rank".into(), json!("none"));
+        } else if rank == "cross" {
+            params.insert("rank".into(), json!("cross"));
         }
         let answer = graphs::manager()
             .call_op(options.clone(), "search", &params, false)
@@ -58,14 +60,7 @@ impl Compute for SearchNode {
             other => vec![other],
         };
         let count = hits.len();
-        common::display_status(
-            ctx,
-            format!(
-                "{count} hit(s) · {target} · {} · {}",
-                if rank == "auto" { "auto" } else { "none" },
-                options.db_path
-            ),
-        );
+        common::display_status(ctx, format!("{count} hit(s) · {target} · {rank} · {}", options.db_path));
         self.hits = Json::Array(hits);
         self.count = count as i64;
         Ok(())

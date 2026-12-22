@@ -13,15 +13,19 @@ use std::sync::Arc;
 
 use axum::extract::rejection::JsonRejection;
 use axum::extract::{DefaultBodyLimit, State};
-use axum::http::{header, StatusCode};
+use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use serde_json::{json, Value};
 
+use plugin_common::admin::{self, LoopbackAdmin};
+
 use crate::graphs::{self, GraphOptions};
 use crate::rpc;
 use crate::version;
+
+pub use plugin_common::admin::loopback_host_only;
 
 /// Largest request body accepted, in bytes.
 const MAX_BODY: usize = 32 * 1024 * 1024;
@@ -31,15 +35,22 @@ pub struct App {
     /// The address actually bound: `/health` says whether serving it exposes
     /// an unauthenticated host.
     pub bound: SocketAddr,
+    /// The startup bearer token for non-loopback binds, when one was
+    /// configured (`--token-stdin`).
+    pub token: Option<Arc<str>>,
     /// Flips to `true` on `POST /admin/shutdown`, which the server hands to
     /// `axum::serve` as its graceful-shutdown signal.
     pub shutdown: tokio::sync::watch::Sender<bool>,
+    /// True under `--weave-node`: Weave owns the process lifetime, so
+    /// `/admin/shutdown` is refused and `bye`/EOF stops it.
+    pub service_mode: bool,
 }
 
 /// A refusal in the shape the other plugin hosts use: `{"error": "<message>"}`.
 #[derive(Debug)]
 pub enum ApiError {
     BadRequest(String),
+    Forbidden(String),
     NotFound(String),
 }
 
@@ -47,60 +58,38 @@ impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
         let (status, message) = match self {
             ApiError::BadRequest(message) => (StatusCode::BAD_REQUEST, message),
+            ApiError::Forbidden(message) => (StatusCode::FORBIDDEN, message),
             ApiError::NotFound(message) => (StatusCode::NOT_FOUND, message),
         };
         (status, Json(json!({"error": message}))).into_response()
     }
 }
 
-/// Whether a `Host` header names this machine's loopback.
-pub fn is_loopback_host(host: &str) -> bool {
-    let host = host.trim();
-    let name = if let Some(rest) = host.strip_prefix('[') {
-        let Some((literal, after)) = rest.split_once(']') else {
-            return false;
-        };
-        let port_only = after
-            .strip_prefix(':')
-            .is_some_and(|port| !port.is_empty() && port.chars().all(|c| c.is_ascii_digit()));
-        if !after.is_empty() && !port_only {
-            return false;
-        }
-        literal
-    } else {
-        host.rsplit_once(':').map(|(name, _)| name).unwrap_or(host)
-    };
-    let name = name.trim_end_matches('.').to_ascii_lowercase();
-    name == "localhost" || name.parse::<std::net::IpAddr>().map(|ip| ip.is_loopback()).unwrap_or(false)
-}
-
-/// Refuse a request whose `Host` is not loopback with 421, as okfgraph's
-/// `okf serve` does (DNS rebinding).
-pub async fn loopback_host_only(request: axum::extract::Request, next: axum::middleware::Next) -> Response {
-    let host = request.headers().get(header::HOST).and_then(|h| h.to_str().ok()).unwrap_or("");
-    if !is_loopback_host(host) {
-        return (
-            StatusCode::MISDIRECTED_REQUEST,
-            Json(json!({"error": {
-                "message": format!("Host {host:?} is not a loopback name"),
-                "type": "host_refused",
-            }})),
-        )
-            .into_response();
+/// Guard every HTTP route: on a loopback bind only loopback `Host` names are
+/// accepted (DNS rebinding); on a non-loopback bind the startup bearer token
+/// is required (Decision #1, D12).
+pub async fn admin_guard(
+    State(app): State<Arc<App>>,
+    request: axum::extract::Request,
+    next: axum::middleware::Next,
+) -> Response {
+    if let Err(refused) =
+        admin::check_admin(app.bound, app.token.as_deref(), request.headers(), LoopbackAdmin::Open)
+    {
+        return refused;
     }
     next.run(request).await
 }
 
 /// Why a bind outside loopback is dangerous, or `None` for a loopback bind.
 pub fn exposure_warning(address: &SocketAddr) -> Option<String> {
-    if address.ip().is_loopback() {
-        return None;
-    }
-    Some(format!(
-        "bound {address}, which is not loopback, and this host has no authentication: anything that \
-         can reach {address} can open graphs and call every brocart.* method. Bind 127.0.0.1 (the \
-         default) unless that exposure is intended."
-    ))
+    admin::exposure_warning(
+        address,
+        &format!(
+            "anything that can reach {address} can open graphs and call every brocart.* method \
+             (non-loopback binds require --token-stdin authentication)."
+        ),
+    )
 }
 
 pub fn router(app: Arc<App>) -> Router {
@@ -111,6 +100,7 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/rpc", post(call_rpc))
         .route("/admin/shutdown", post(admin_shutdown))
         .layer(DefaultBodyLimit::max(MAX_BODY))
+        .layer(axum::middleware::from_fn_with_state(Arc::clone(&app), admin_guard))
         .fallback(not_found)
         .with_state(app)
 }
@@ -132,7 +122,13 @@ async fn health(State(app): State<Arc<App>>) -> Json<Value> {
         "graphs": graphs,
         "exposed": !app.bound.ip().is_loopback(),
         "warning": exposure_warning(&app.bound),
-        "auth": "none",
+        "auth": if app.bound.ip().is_loopback() {
+            "none"
+        } else if app.token.is_some() {
+            "bearer"
+        } else {
+            "none"
+        },
     }))
 }
 
@@ -161,7 +157,7 @@ async fn ensure_graph(body: Result<Json<Value>, JsonRejection>) -> Result<Json<V
         .get("embedding_dim")
         .and_then(|value| value.as_i64().or_else(|| value.as_str().and_then(|text| text.trim().parse().ok())))
     {
-        options = options.embedding_dim(dim);
+        options = options.embedding_dim(dim).map_err(ApiError::BadRequest)?;
     }
     let handle = tokio::task::spawn_blocking(move || graphs::manager().ensure(options, true))
         .await
@@ -194,10 +190,16 @@ fn jsonrpc_error(id: Value, error: Value) -> Response {
     (StatusCode::OK, Json(json!({"jsonrpc": "2.0", "id": id, "error": error}))).into_response()
 }
 
-async fn admin_shutdown(State(app): State<Arc<App>>) -> Json<Value> {
+async fn admin_shutdown(State(app): State<Arc<App>>) -> Result<Json<Value>, ApiError> {
+    if app.service_mode {
+        return Err(ApiError::Forbidden(
+            "/admin/shutdown is refused in --weave-node service mode: Weave owns the process lifetime"
+                .to_string(),
+        ));
+    }
     let _ = app.shutdown.send(true);
     eprintln!("brocart: shutdown requested on /admin/shutdown");
-    Json(json!({"ok": true, "shutting_down": true}))
+    Ok(Json(json!({"ok": true, "shutting_down": true})))
 }
 
 fn body_value(body: Result<Json<Value>, JsonRejection>) -> Result<Value, ApiError> {
@@ -211,6 +213,7 @@ fn body_value(body: Result<Json<Value>, JsonRejection>) -> Result<Value, ApiErro
 #[cfg(test)]
 mod tests {
     use super::*;
+    use plugin_common::admin::is_loopback_host;
 
     #[test]
     fn loopback_host_accepts_only_this_machine() {

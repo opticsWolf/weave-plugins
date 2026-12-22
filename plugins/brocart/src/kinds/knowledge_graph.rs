@@ -34,12 +34,26 @@ impl Compute for KnowledgeGraphNode {
             self.url.clear();
             return Ok(());
         }
-        let dim = common::parse_dim(&self.embedding_dim);
+        let dim = common::parse_dim(&self.embedding_dim)?;
         let model = common::model_or_default(&self.model_id);
         let options = GraphOptions::new(db_path.to_string_lossy())
             .bundle_root(Some(bundle_root.to_string_lossy().into_owned()))
             .model_id(model)
-            .embedding_dim(dim);
+            .embedding_dim(dim)?;
+        let top = crate::graphs::canonical_db_path(&options.db_path);
+        if let Some(open) = graphs::manager().list().into_iter().find(|handle| handle.db_path == top) {
+            if open.model_id != options.model_id
+                || open.embedding_dim != options.embedding_dim
+                || open.bundle_root.as_deref().map(str::trim).filter(|s| !s.is_empty())
+                    != options.bundle_root.as_deref().map(str::trim).filter(|s| !s.is_empty())
+            {
+                return Err(format!(
+                    "knowledge graph '{top}' is already open with model_id {:?}, embedding_dim {} and \
+                     bundle_root {:?}; close it before opening with different options",
+                    open.model_id, open.embedding_dim, open.bundle_root
+                ));
+            }
+        }
         match graphs::manager().ensure(options, true) {
             Ok(handle) => {
                 common::display_status(

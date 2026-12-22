@@ -18,7 +18,6 @@
     "supersedes": []
   },
   "execution": "threaded",
-  "resident": false,
   "effects": {
     "reads": ["fs"],
     "writes": ["fs"],
@@ -37,7 +36,6 @@
         "required": false,
         "fallback": null,
         "shape_hint": "list of project roots to search for an existing graph",
-        "streams": false,
         "description": "Project roots searched for an existing graph (okfgraph.db or .okfgraph/*.db)."
       },
       {
@@ -46,7 +44,6 @@
         "required": false,
         "fallback": "control:db_path",
         "shape_hint": "path to a .db file",
-        "streams": false,
         "description": "The graph database file; wins over roots when wired."
       },
       {
@@ -55,7 +52,6 @@
         "required": false,
         "fallback": "control:bundle_root",
         "shape_hint": "folder for the graph's markdown bundle",
-        "streams": false,
         "description": "Where the graph's markdown bundle lives; empty uses .okfgraph/bundle beside the database."
       },
       {
@@ -64,7 +60,6 @@
         "required": false,
         "fallback": "control:embedding_dim",
         "shape_hint": "one of the ladder widths 32..1024",
-        "streams": false,
         "description": "Vector width the graph is built at."
       },
       {
@@ -73,7 +68,6 @@
         "required": false,
         "fallback": "control:model_id",
         "shape_hint": "owner/name model id served by embroider",
-        "streams": false,
         "description": "Embedding model the graph is pinned to."
       }
     ],
@@ -81,13 +75,11 @@
       {
         "name": "knowledge",
         "type": "okf_graph",
-        "streams": false,
         "description": "The graph handle: db_path, url, bundle_root, model_id, embedding_dim, lane and space."
       },
       {
         "name": "url",
         "type": "string",
-        "streams": false,
         "description": "Loopback URL of the okf serve-equivalent owner for this graph."
       }
     ]
@@ -142,7 +134,7 @@
       "name": "model_id",
       "label": "Embedding model",
       "description": "The embroider model id the graph's vectors are pinned to.",
-      "role": "INTERNAL",
+      "role": "BIDIRECTIONAL",
       "datatype": "string",
       "persisted": true,
       "default": "google/embeddinggemma-2"

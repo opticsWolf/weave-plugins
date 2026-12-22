@@ -12,7 +12,7 @@
 //! `http-embed` feature links no `ort`.
 
 use std::collections::HashMap;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
@@ -36,10 +36,36 @@ pub const EMBROIDER_BIN_ENV: &str = "BROCART_EMBROIDER";
 
 const ADMIN_TIMEOUT: Duration = Duration::from_secs(30);
 
+/// Why a view could not be acquired.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ViewError {
+    /// The host answered that it does not serve this model/width (HTTP 400 or
+    /// 404): an optional lane may be left unconfigured.
+    Unavailable(String),
+    /// A transport error, server error or protocol failure (never silently
+    /// swallowed into another lane).
+    Failed(String),
+}
+
+impl ViewError {
+    pub fn message(&self) -> &str {
+        match self {
+            ViewError::Unavailable(message) | ViewError::Failed(message) => message,
+        }
+    }
+}
+
+impl std::fmt::Display for ViewError {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(self.message())
+    }
+}
+
 /// Find the running embroider host, or start one through plugin-common
 /// discovery. Returns the host's base URL (no trailing slash).
 pub fn ensure_host() -> Result<String, String> {
     if let Some(record) = discovery::find_running(EMBROIDER_SERVICE) {
+        note_host(&record);
         return Ok(record.url.trim_end_matches('/').to_string());
     }
     let binary = find_binary().ok_or_else(missing_host_message)?;
@@ -61,101 +87,192 @@ pub fn ensure_host() -> Result<String, String> {
             .map(|_| ())
             .map_err(|err| format!("cannot start embroider at {}: {err}", binary.display()))
     })?;
+    note_host(&record);
     Ok(record.url.trim_end_matches('/').to_string())
 }
 
-/// The scoped `/v1` endpoint for *model_id* on the running embroider host,
-/// loading (or pinning) that view through `/admin/load`.
-///
-/// Text and vision lanes pass their vector width; a reranker has no width and
-/// passes `None`. The endpoint is cached per `(host, model, dim)`, so every
-/// graph at the same model and width shares one view and `/admin/load` is not
-/// called again for each graph.
-pub fn view_endpoint(host_url: &str, model_id: &str, dim: Option<i64>) -> Result<String, String> {
-    let host = host_url.trim_end_matches('/').to_string();
-    let key = (host.clone(), model_id.to_string(), dim);
-    if let Some(found) = cache().lock().unwrap_or_else(|err| err.into_inner()).get(&key).cloned() {
-        return Ok(found);
-    }
-    let mut request = json!({"model_id": model_id});
-    if let Some(dim) = dim {
-        request["dim"] = json!(dim);
-    }
-    let admin_detail = match http::post(&format!("{host}/admin/load"), &request, ADMIN_TIMEOUT) {
-        Ok(answer) if answer.status == 200 => {
-            if let Ok(value) = answer.json() {
-                if let Some(endpoint) =
-                    value.get("endpoint").and_then(Value::as_str).filter(|e| !e.is_empty())
-                {
-                    let endpoint = endpoint.to_string();
-                    cache().lock().unwrap_or_else(|err| err.into_inner()).insert(key, endpoint.clone());
-                    return Ok(endpoint);
-                }
-            }
-            format!("POST {host}/admin/load answered 200 without an endpoint")
-        }
-        Ok(answer) => {
-            format!("POST {host}/admin/load answered {}: {}", answer.status, answer.body)
-        }
-        Err(err) => format!("POST {host}/admin/load failed: {err}"),
-    };
-    // A host started with an admin token (Silk's) refuses /admin/load. If its
-    // unscoped /v1/models already lists the exact model and width, the
-    // unscoped endpoint is the same view.
-    if let Ok(answer) = http::get(&format!("{host}/v1/models"), ADMIN_TIMEOUT) {
-        if answer.status == 200 {
-            if let Ok(value) = answer.json() {
-                let matches = value.get("data").and_then(Value::as_array).into_iter().flatten().any(|row| {
-                    row.get("engine").and_then(Value::as_str) == Some("embroider")
-                        && row.get("id").and_then(Value::as_str) == Some(model_id)
-                        && dim.is_none_or(|dim| row.get("dim").and_then(Value::as_i64) == Some(dim))
-                });
-                if matches {
-                    let endpoint = host_endpoint(&host);
-                    cache().lock().unwrap_or_else(|err| err.into_inner()).insert(key, endpoint.clone());
-                    return Ok(endpoint);
-                }
-            }
-        }
-    }
-    Err(format!(
-        "embroider at {host} cannot serve {model_id}{}: {admin_detail}. \
-         Start embroider without an admin token, or load {model_id} on it first.",
-        dim.map(|dim| format!(" at {dim} dims")).unwrap_or_default()
-    ))
+type ViewKey = (String, String, Option<i64>);
+
+/// A view lease held by one open graph. Dropping the graph releases it via
+/// [`release_pins`], which calls `/admin/unload` once the last reference goes.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ViewPin {
+    key: ViewKey,
+    endpoint: String,
 }
 
-fn host_endpoint(host: &str) -> String {
-    let host = host.trim_end_matches('/');
-    if host.ends_with("/v1") {
-        host.to_string()
-    } else {
-        format!("{host}/v1")
+impl ViewPin {
+    /// The scoped `/v1` endpoint for this pinned view.
+    pub fn endpoint(&self) -> &str {
+        &self.endpoint
     }
 }
 
-/// Configure one graph's settings to send its text, image and rerank lanes
-/// through their scoped embroider endpoints. The returned settings pass
-/// OKFgraph's own validation; the base settings object is not mutated, so
-/// another graph can select different endpoints or models.
-pub fn apply_settings(base: &Settings, text: &str, image: &str, rerank: &str) -> Result<Settings, String> {
-    HttpBackend::new(HttpEndpoint::new(text))
-        .with_image(HttpEndpoint::new(image))
-        .with_rerank(HttpEndpoint::new(rerank))
-        .apply(base)
-        .map_err(|err| format!("graph settings refused: {}", err.message))
+#[derive(Clone, Debug)]
+struct CachedView {
+    endpoint: String,
+    handle_id: Option<String>,
+    refs: usize,
 }
 
-type ViewCache = Mutex<HashMap<(String, String, Option<i64>), String>>;
+type ViewCache = Mutex<HashMap<ViewKey, CachedView>>;
 
 fn cache() -> &'static ViewCache {
     static CACHE: OnceLock<ViewCache> = OnceLock::new();
     CACHE.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
+/// Serialises `/admin/load` so two graphs opening at once for the same
+/// `(host, model, width)` cannot each call load and leak a host-side reference.
+fn load_lock() -> &'static Mutex<()> {
+    static LOAD: Mutex<()> = Mutex::new(());
+    &LOAD
+}
+
+#[cfg(test)]
+fn cached_len() -> usize {
+    cache().lock().unwrap_or_else(|err| err.into_inner()).len()
+}
+
+/// Invalidate every cached endpoint (host restart or a broken connection).
+pub fn invalidate_cache() {
+    cache().lock().unwrap_or_else(|err| err.into_inner()).clear();
+}
+
+/// Forget cached endpoints when the discovered host identity changes (a
+/// restarted embroider has new views at the same or another address).
+fn note_host(record: &discovery::ServiceRecord) {
+    static LAST_HOST: OnceLock<Mutex<Option<(String, u32, u64)>>> = OnceLock::new();
+    let identity = (record.url.clone(), record.pid, record.started_at);
+    let mut last = LAST_HOST.get_or_init(|| Mutex::new(None)).lock().unwrap_or_else(|err| err.into_inner());
+    if let Some(previous) = last.as_ref() {
+        if previous != &identity {
+            invalidate_cache();
+        }
+    }
+    *last = Some(identity);
+}
+
+/// Acquire (load or pin) the scoped view for `model_id` (and optional width).
+///
+/// Each open graph holds one reference per lane; the underlying `/admin/load`
+/// runs only when the first graph asks for that key and `/admin/unload` runs
+/// when the last graph releases it.
+pub fn acquire_view(host_url: &str, model_id: &str, dim: Option<i64>) -> Result<ViewPin, ViewError> {
+    let host = host_url.trim_end_matches('/').to_string();
+    let key: ViewKey = (host.clone(), model_id.to_string(), dim);
+    let _loading = load_lock().lock().unwrap_or_else(|err| err.into_inner());
+    if let Some(cached) = cache().lock().unwrap_or_else(|err| err.into_inner()).get_mut(&key) {
+        cached.refs += 1;
+        return Ok(ViewPin { key, endpoint: cached.endpoint.clone() });
+    }
+    let mut request = json!({"model_id": model_id});
+    if let Some(dim) = dim {
+        request["dim"] = json!(dim);
+    }
+    let answer = match http::post(&format!("{host}/admin/load"), &request, ADMIN_TIMEOUT) {
+        Ok(answer) => answer,
+        Err(err) => {
+            invalidate_cache();
+            return Err(ViewError::Failed(format!("POST {host}/admin/load failed: {err}")));
+        }
+    };
+    match answer.status {
+        200 => {}
+        400 | 404 => {
+            return Err(ViewError::Unavailable(format!(
+                "POST {host}/admin/load answered {}: {}",
+                answer.status, answer.body
+            )))
+        }
+        status => {
+            return Err(ViewError::Failed(format!(
+                "POST {host}/admin/load answered {status}: {}",
+                answer.body
+            )))
+        }
+    }
+    let value = answer
+        .json()
+        .map_err(|err| ViewError::Failed(format!("POST {host}/admin/load answered invalid JSON: {err}")))?;
+    let endpoint = value
+        .get("endpoint")
+        .and_then(Value::as_str)
+        .filter(|endpoint| !endpoint.is_empty())
+        .ok_or_else(|| ViewError::Failed(format!("POST {host}/admin/load answered 200 without an endpoint")))?
+        .to_string();
+    let handle_id = value.get("handle_id").and_then(Value::as_str).map(str::to_string);
+    let mut guard = cache().lock().unwrap_or_else(|err| err.into_inner());
+    let entry = guard.entry(key.clone()).or_insert_with(|| CachedView {
+        endpoint: endpoint.clone(),
+        handle_id,
+        refs: 0,
+    });
+    entry.refs += 1;
+    Ok(ViewPin { key, endpoint: entry.endpoint.clone() })
+}
+
+/// Release every pin held by a closing graph; the last reference to a key
+/// calls `POST /admin/unload` on the host.
+pub fn release_pins(pins: &[ViewPin]) {
+    for pin in pins {
+        release_pin(&pin.key);
+    }
+}
+
+fn release_pin(key: &ViewKey) {
+    let (host, model_id, dim, handle_id) = {
+        let mut guard = cache().lock().unwrap_or_else(|err| err.into_inner());
+        let Some(entry) = guard.get_mut(key) else {
+            return;
+        };
+        if entry.refs > 1 {
+            entry.refs -= 1;
+            return;
+        }
+        let handle_id = entry.handle_id.clone();
+        guard.remove(key);
+        (key.0.clone(), key.1.clone(), key.2, handle_id)
+    };
+    let body = match handle_id {
+        Some(handle_id) => json!({"handle_id": handle_id}),
+        None => {
+            let mut body = json!({"model_id": model_id});
+            if let Some(dim) = dim {
+                body["dim"] = json!(dim);
+            }
+            body
+        }
+    };
+    if let Err(err) = http::post(&format!("{host}/admin/unload"), &body, ADMIN_TIMEOUT) {
+        // The host restarted or died: cached endpoints are stale.
+        invalidate_cache();
+        eprintln!("brocart: cannot unload embroider view at {host}: {err}");
+    }
+}
+
+/// Configure one graph's settings to send its text, image and rerank lanes
+/// through their scoped embroider endpoints. Omitted optional lanes are
+/// disabled explicitly (`"none"`); the base settings object is not mutated.
+pub fn apply_settings(
+    base: &Settings,
+    text: &str,
+    image: Option<&str>,
+    rerank: Option<&str>,
+) -> Result<Settings, String> {
+    let mut backend = HttpBackend::new(HttpEndpoint::new(text));
+    if let Some(image) = image {
+        backend = backend.with_image(HttpEndpoint::new(image));
+    }
+    if let Some(rerank) = rerank {
+        backend = backend.with_rerank(HttpEndpoint::new(rerank));
+    }
+    backend.apply(base).map_err(|err| format!("graph settings refused: {}", err.message))
+}
+
 /// Where the embroider binary is, in order: `BROCART_EMBROIDER`, the installed
-/// plugin set (`~/.weave/plugins/opticswolf/embroider/bin/embroider`), next to
-/// this binary, then `PATH`.
+/// plugin set (`$WEAVE_USER_PLUGIN_DIR` or `~/.weave/plugins`, plus
+/// `opticswolf/embroider/bin/embroider`), next to this binary, then `PATH`.
 pub fn find_binary() -> Option<PathBuf> {
     let exe = if cfg!(windows) { "embroider.exe" } else { "embroider" };
     if let Some(raw) = std::env::var_os(EMBROIDER_BIN_ENV).filter(|value| !value.is_empty()) {
@@ -164,8 +281,8 @@ pub fn find_binary() -> Option<PathBuf> {
             return Some(path);
         }
     }
-    if let Some(home) = home_dir() {
-        let installed = installed_binary_path(&home);
+    if let Some(install) = plugin_common::user_plugin_dir(EMBROIDER_PLUGIN) {
+        let installed = install.join("bin").join(exe);
         if installed.is_file() {
             return Some(installed);
         }
@@ -192,13 +309,6 @@ fn find_on_path(exe: &str) -> Option<PathBuf> {
     None
 }
 
-fn home_dir() -> Option<PathBuf> {
-    std::env::var_os("HOME")
-        .filter(|value| !value.is_empty())
-        .or_else(|| std::env::var_os("USERPROFILE").filter(|value| !value.is_empty()))
-        .map(PathBuf::from)
-}
-
 fn missing_host_message() -> String {
     format!(
         "embroider is not running and no embroider binary was found. Install the {EMBROIDER_PLUGIN} \
@@ -206,23 +316,9 @@ fn missing_host_message() -> String {
     )
 }
 
-/// The plugin install directory searched by the binary lookup (exposed for
-/// tests and documentation).
-pub fn installed_binary_path(home: &Path) -> PathBuf {
-    let exe = if cfg!(windows) { "embroider.exe" } else { "embroider" };
-    home.join(".weave").join("plugins").join("opticswolf").join("embroider").join("bin").join(exe)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn host_endpoint_normalises_v1() {
-        assert_eq!(host_endpoint("http://127.0.0.1:1"), "http://127.0.0.1:1/v1");
-        assert_eq!(host_endpoint("http://127.0.0.1:1/"), "http://127.0.0.1:1/v1");
-        assert_eq!(host_endpoint("http://127.0.0.1:1/v1"), "http://127.0.0.1:1/v1");
-    }
 
     #[test]
     fn apply_settings_selects_the_http_lanes_per_graph() {
@@ -230,8 +326,8 @@ mod tests {
         let configured = apply_settings(
             &base,
             "http://127.0.0.1:9/views/text/v1",
-            "http://127.0.0.1:9/views/image/v1",
-            "http://127.0.0.1:9/views/rerank/v1",
+            Some("http://127.0.0.1:9/views/image/v1"),
+            Some("http://127.0.0.1:9/views/rerank/v1"),
         )
         .unwrap();
         assert_eq!(configured.backend, "external");
@@ -242,8 +338,12 @@ mod tests {
         assert_eq!(configured.rerank_backend, "external");
         assert_eq!(configured.rerank_endpoint_url, "http://127.0.0.1:9/views/rerank/v1");
         assert_eq!(base.backend, "embroider", "the base settings are not mutated");
-        let err = apply_settings(&base, "not-a-url", "not-a-url", "not-a-url").unwrap_err();
+        let err = apply_settings(&base, "not-a-url", None, None).unwrap_err();
         assert!(err.contains("endpoint_url"), "{err}");
+
+        let text_only = apply_settings(&base, "http://127.0.0.1:9/views/text/v1", None, None).unwrap();
+        assert_eq!(text_only.image_backend, "none");
+        assert_eq!(text_only.rerank_backend, "none");
     }
 
     #[test]
@@ -251,5 +351,31 @@ mod tests {
         let message = missing_host_message();
         assert!(message.contains(EMBROIDER_PLUGIN), "{message}");
         assert!(message.contains(EMBROIDER_BIN_ENV), "{message}");
+    }
+
+    #[test]
+    fn cached_view_keys_are_refcounted_and_invalidate_clears_them() {
+        // A cached entry can be exercised without a host: the second acquire
+        // of a key whose refcount is already positive never calls /admin/load.
+        cache().lock().unwrap_or_else(|err| err.into_inner()).insert(
+            ("http://127.0.0.1:1".to_string(), "m".to_string(), Some(32)),
+            CachedView {
+                endpoint: "http://127.0.0.1:1/views/view-1/v1".to_string(),
+                handle_id: Some("view-1".to_string()),
+                refs: 1,
+            },
+        );
+        let pin = acquire_view("http://127.0.0.1:1", "m", Some(32)).expect("cached hit");
+        assert_eq!(pin.endpoint(), "http://127.0.0.1:1/views/view-1/v1");
+        assert_eq!(cached_len(), 1);
+        invalidate_cache();
+        assert_eq!(cached_len(), 0);
+
+        // An unreachable host is a failed lane (never an optional lane) and
+        // leaves no stale endpoint behind.
+        let err = acquire_view("http://127.0.0.1:1", "google/embeddinggemma-2", Some(512))
+            .expect_err("nothing listens on port 1");
+        assert!(matches!(err, ViewError::Failed(_)), "{err:?}");
+        assert_eq!(cached_len(), 0);
     }
 }

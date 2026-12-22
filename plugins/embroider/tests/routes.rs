@@ -232,35 +232,45 @@ fn version_names_the_crate_and_the_embroider_it_was_built_against() {
 }
 
 #[test]
-fn the_env_token_guards_the_admin_routes_and_leaves_the_model_wire_open() {
+fn a_loopback_token_leaves_the_admin_routes_and_model_wire_open() {
     let host = Host::start_with(&["--device", "cpu", "--model", EMBED], &[("SILK_ONNX_TOKEN", "s3cret")]);
     let body = format!(r#"{{"model_id": "{EMBED}"}}"#);
-    for path in ["/admin/load", "/admin/unload", "/admin/shutdown"] {
-        let refused = host.post(path, &body);
-        assert_eq!(refused.status, 401, "{path} without a token: {}", refused.body);
-        let error = refused.json();
-        assert_eq!(error["error"]["type"], "auth_required", "{path}: {error}");
-        assert_eq!(error["error"]["message"], "valid bearer token required", "{path}: {error}");
-    }
-    // `/admin/unload` on a model nothing loaded answers 200: the token is the
-    // only gate, and no weights are needed to say "not loaded".
-    let allowed = host.post_with_token("/admin/unload", &body, "s3cret");
-    assert_eq!(allowed.status, 200, "{}", allowed.body);
-    assert_eq!(allowed.json()["unloaded"], false);
+    // Decision #1: a loopback admin route is open to local clients (the Host
+    // guard still applies), so Silk, Brocart and Craie share one host.
+    let open = host.post("/admin/unload", &body);
+    assert_eq!(open.status, 200, "{}", open.body);
+    assert_eq!(open.json()["unloaded"], false);
+    assert_eq!(host.get("/health").json()["auth"], "none", "loopback reports no admin auth");
 
-    // The model wire and `/health` never want the token: `okf serve` attaches
-    // to a lane B `endpoint_url` without it.
-    assert_eq!(host.get("/health").status, 200);
+    // Host guard still refuses DNS rebinding even with the token.
+    let rebound = host.post_as("attacker.example:8080", "/admin/unload", &body);
+    assert_eq!(rebound.status, 421, "{}", rebound.body);
+
+    // The model wire stays open on loopback too.
     assert_eq!(host.get("/v1/models").status, 200);
-    assert_eq!(host.get("/health").json()["auth"], "bearer");
 }
 
 #[test]
-fn a_token_on_stdin_guards_the_admin_routes() {
+fn a_token_on_stdin_on_loopback_keeps_the_admin_routes_open() {
     let host = Host::start_with_stdin(&["--device", "cpu", "--token-stdin"], "from-stdin");
     let body = format!(r#"{{"model_id": "{EMBED}"}}"#);
-    assert_eq!(host.post("/admin/unload", &body).status, 401);
-    assert_eq!(host.post_with_token("/admin/unload", &body, "from-stdin").status, 200);
+    let answer = host.post("/admin/unload", &body);
+    assert_eq!(answer.status, 200, "{}", answer.body);
+    assert_eq!(host.get("/health").json()["auth"], "none");
+}
+
+#[test]
+fn a_non_loopback_bind_requires_token_stdin_before_serving() {
+    for args in [&["--listen", "0.0.0.0:0"][..], &["--host", "0.0.0.0"][..]] {
+        let output = std::process::Command::new(env!("CARGO_BIN_EXE_embroider"))
+            .args(args)
+            .output()
+            .expect("cannot run the binary");
+        assert_eq!(output.status.code(), Some(2), "{args:?}");
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(stderr.contains("--token-stdin"), "{args:?}: {stderr}");
+        assert!(String::from_utf8_lossy(&output.stdout).is_empty(), "nothing may be served: {args:?}");
+    }
 }
 
 #[test]

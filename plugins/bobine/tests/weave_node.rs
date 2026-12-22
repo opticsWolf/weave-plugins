@@ -198,6 +198,17 @@ fn service_handshakes_describes_and_publishes_discovery() {
     assert_eq!(health["auth"], "none", "{health}");
     assert_eq!(health["exposed"], false, "{health}");
 
+    // Weave owns the process lifetime in service mode: `/admin/shutdown` is
+    // refused and the service keeps serving until `bye`.
+    let refused = harness::http_post(address, "/admin/shutdown", "{}").expect("POST /admin/shutdown");
+    assert_eq!(refused.status, 403, "{}", refused.body);
+    assert!(
+        refused.json()["error"].as_str().unwrap_or_default().contains("service mode"),
+        "{}",
+        refused.body
+    );
+    assert_eq!(harness::http_get(address, "/health").expect("health after refusal").status, 200);
+
     service.send_frame(json!({"op": "bye"}));
     assert_eq!(service.wait_exit(Duration::from_secs(30)).code(), Some(0));
     assert!(!service.discovery_path().exists(), "discovery is removed on a clean exit");

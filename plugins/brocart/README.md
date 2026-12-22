@@ -40,10 +40,13 @@ Options:
 - `POST /graphs/ensure` — open or create one graph:
   `{ "db_path": "...", "bundle_root": "...", "model_id": "...", "embedding_dim": 512 }`.
 - `POST /rpc` — JSON-RPC 2.0 `{ "method": "brocart.*", "params": {...} }`.
-- `POST /admin/shutdown` — graceful stop (loopback only).
+- `POST /admin/shutdown` — graceful stop (loopback open; non-loopback needs
+  the bearer token; refused under `--weave-node`).
 
-Loopback binds refuse a non-loopback `Host` header with HTTP 421 (DNS
-rebinding), like `okf serve`.
+Loopback binds serve loopback admin routes unauthenticated and refuse a
+non-loopback `Host` header with HTTP 421 (DNS rebinding), like `okf serve`. A
+non-loopback `--listen` requires `--token-stdin` and guards every route with
+that bearer token.
 
 ## Per-graph servers
 
@@ -62,14 +65,16 @@ Brocart finds a running embroider through the shared discovery record
 installed `opticswolf/embroider` binary). For a graph's text model and width,
 its default paired image model at the same width, and the configured rerank
 model, it calls `POST /admin/load` once per lane to get scoped
-`/views/<handle>/v1` endpoints (cached per host, model and width), or falls
-back to the unscoped `/v1` endpoint when the host's `/v1/models` already
-serves that exact model. Each graph's settings are selected with OKFgraph's
-typed `okfgraph::embed::http::{HttpBackend, HttpEndpoint}` API with
-`http-embed` (no `embed`, no `vision`, no `ort`). If the host has no image or
-rerank model, graph open still succeeds: that lane points at the text view and
-the first call using it returns OKFgraph's `CONFIG_INVALID` error naming the
-lane and model.
+`/views/<handle>/v1` endpoints (cached per host, model and width, refcounted
+across open graphs and unloaded with `POST /admin/unload` when the last graph
+releases its pin). A refused `/admin/load` (HTTP 400/404) disables that
+optional image or rerank lane (`"none"` in the graph settings); transport,
+auth (401) and server (5xx) failures fail graph open instead of being
+swallowed. Each graph's settings are selected with OKFgraph's typed
+`okfgraph::embed::http::{HttpBackend, HttpEndpoint}` API with `http-embed` (no
+`embed`, no `vision`, no `ort`). If the host has no image or rerank model,
+graph open still succeeds: that lane is disabled and the first call using it
+returns OKFgraph's `CONFIG_INVALID` error naming the lane and model.
 
 OKFgraph's Router embeds search queries, reranks concepts/chunks and encodes
 images over those HTTP lanes, so Brocart passes the normal op parameters and
@@ -116,7 +121,8 @@ cargo tree -p brocart-plugin -e normal   # no ort
 
 Tests cover the standalone routes and RPC table, graph lifecycle
 (ingest/search/read/import/re-embed) against a stub embroider, the embedding
-seam (view caching, unscoped fallback, mismatched refusal), discovery
+seam (view caching and unload pins, no unscoped fallback, mismatched
+refusal), discovery
 second-start reuse, the weave-node 2.0 service (handshake, declarations,
 every kind, detached re-embed, RPC frames, clean shutdown), and a no-ORT
 dependency check. The live test against a locally built `embroider` is gated:

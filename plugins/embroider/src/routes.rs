@@ -27,7 +27,7 @@ use std::sync::Arc;
 
 use axum::extract::rejection::JsonRejection;
 use axum::extract::{DefaultBodyLimit, FromRequest, FromRequestParts, Path, Query, State};
-use axum::http::{header, StatusCode};
+use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
@@ -35,10 +35,14 @@ use base64::Engine as _;
 use serde::Deserialize;
 use serde_json::{json, Map, Value};
 
+use plugin_common::admin;
+
 use crate::identity::{self, Facts, Host, RegistryRow};
 use crate::models::{Need, Pool, PoolError, Session, UnloadRequest, View, ViewRequest};
 use crate::systemone;
 use crate::vision;
+
+pub use plugin_common::admin::loopback_host_only;
 
 /// Largest request body accepted, in bytes (Python's `MAX_BODY`).
 const MAX_BODY: usize = 32 * 1024 * 1024;
@@ -106,86 +110,9 @@ impl IntoResponse for ApiError {
     }
 }
 
-/// Whether a `Host` header names this machine's loopback (`localhost`,
-/// `127.x.x.x`, `[::1]`, with or without a port).
-///
-/// A bracketed IPv6 literal is read as exactly that: the `]` closes the name,
-/// and only a port may follow it. `[::1]evil.com` is another host's name with
-/// an IPv6 address glued to the front — the shape a DNS-rebinding page wants —
-/// so it is not this machine.
-pub fn is_loopback_host(host: &str) -> bool {
-    let host = host.trim();
-    let name = if let Some(rest) = host.strip_prefix('[') {
-        let Some((literal, after)) = rest.split_once(']') else {
-            return false;
-        };
-        let port_only = after
-            .strip_prefix(':')
-            .is_some_and(|port| !port.is_empty() && port.chars().all(|c| c.is_ascii_digit()));
-        if !after.is_empty() && !port_only {
-            return false;
-        }
-        literal
-    } else {
-        host.rsplit_once(':').map(|(name, _)| name).unwrap_or(host)
-    };
-    let name = name.trim_end_matches('.').to_ascii_lowercase();
-    name == "localhost" || name.parse::<std::net::IpAddr>().map(|ip| ip.is_loopback()).unwrap_or(false)
-}
-
-/// The token of an `Authorization` header value, or `None` for another scheme.
-///
-/// RFC 7235 makes the auth scheme case-insensitive (`Bearer`, `bearer`,
-/// `BEARER`), so the comparison is too; the token after it is not, and is
-/// compared byte for byte by the caller.
-fn bearer_token(header: &str) -> Option<&str> {
-    let (scheme, token) = header.split_once(' ')?;
-    scheme.eq_ignore_ascii_case("bearer").then(|| token.trim())
-}
-
-/// Refuse a request whose `Host` is not loopback with 421, as okfgraph's
-/// `okf serve` does.
-pub async fn loopback_host_only(request: axum::extract::Request, next: axum::middleware::Next) -> Response {
-    let host = request.headers().get(header::HOST).and_then(|h| h.to_str().ok()).unwrap_or("");
-    if !is_loopback_host(host) {
-        return misdirected(host);
-    }
-    next.run(request).await
-}
-
-fn misdirected(host: &str) -> Response {
-    (
-        StatusCode::MISDIRECTED_REQUEST,
-        Json(json!({"error": {"message": format!("Host {host:?} is not a loopback name"), "type": "host_refused"}})),
-    )
-        .into_response()
-}
-
-/// The admin routes' answer to a missing or wrong token.
-fn unauthorized() -> Response {
-    (
-        StatusCode::UNAUTHORIZED,
-        [(header::WWW_AUTHENTICATE, "Bearer")],
-        Json(json!({"error": {"message": "valid bearer token required", "type": "auth_required"}})),
-    )
-        .into_response()
-}
-
-/// Compare two secrets without stopping at the first differing byte (`==` on
-/// slices does, and an attacker who can time the answer learns the prefix).
-fn constant_time_eq(presented: &[u8], expected: &[u8]) -> bool {
-    if presented.len() != expected.len() {
-        return false;
-    }
-    let mut differing = 0u8;
-    for (left, right) in presented.iter().zip(expected) {
-        differing |= left ^ right;
-    }
-    differing == 0
-}
-
-/// Guard the admin routes: a loopback `Host`, and — whenever the process was
-/// started with a token — `Authorization: Bearer <token>`.
+/// Guard the admin routes: a loopback `Host` on loopback binds, and the bearer
+/// token on non-loopback binds. Loopback admin routes stay open to local
+/// clients (Decision #1) so Silk, Brocart and Craie can share one host.
 ///
 /// The model wire is deliberately not guarded: okfgraph's `okf serve` attaches
 /// to it with a plain `endpoint_url`.
@@ -194,16 +121,10 @@ pub async fn admin_guard(
     request: axum::extract::Request,
     next: axum::middleware::Next,
 ) -> Response {
-    let host = request.headers().get(header::HOST).and_then(|h| h.to_str().ok()).unwrap_or("");
-    if !is_loopback_host(host) {
-        return misdirected(host);
-    }
-    if let Some(token) = app.token.as_deref() {
-        let header = request.headers().get(header::AUTHORIZATION).and_then(|h| h.to_str().ok()).unwrap_or("");
-        let presented = bearer_token(header).unwrap_or("");
-        if !constant_time_eq(presented.as_bytes(), token.as_bytes()) {
-            return unauthorized();
-        }
+    if let Err(refused) =
+        admin::check_admin(app.bound, app.token.as_deref(), request.headers(), admin::LoopbackAdmin::Open)
+    {
+        return refused;
     }
     next.run(request).await
 }
@@ -215,14 +136,13 @@ pub async fn admin_guard(
 /// loopback bind is the default; an address chosen on purpose is served as
 /// asked, with this warning on stderr at startup and in `/health`.
 pub fn exposure_warning(address: &SocketAddr) -> Option<String> {
-    if address.ip().is_loopback() {
-        return None;
-    }
-    Some(format!(
-        "bound {address}, which is not loopback, and this host has no authentication: anything that \
-         can reach {address} can use its model wire and load models. Bind 127.0.0.1 (the default) \
-         unless that exposure is intended."
-    ))
+    admin::exposure_warning(
+        address,
+        &format!(
+            "the model wire has no authentication: anything that can reach {address} can use its \
+             model wire and load models."
+        ),
+    )
 }
 
 pub fn router(app: Arc<App>) -> Router {
@@ -325,8 +245,14 @@ async fn health(State(app): State<Arc<App>>) -> Json<Value> {
         "exposed": !app.bound.ip().is_loopback(),
         "warning": exposure_warning(&app.bound),
         // The token itself is never published, only whether one guards the
-        // admin routes.
-        "auth": if app.token.is_some() { "bearer" } else { "none" },
+        // admin routes (loopback admin stays open per Decision #1).
+        "auth": if app.bound.ip().is_loopback() {
+            "none"
+        } else if app.token.is_some() {
+            "bearer"
+        } else {
+            "none"
+        },
         "runtime": app.runtime,
     }))
 }
@@ -574,7 +500,7 @@ async fn embeddings(State(app): State<Arc<App>>, model: ModelRef) -> Result<Json
     let encoding = encoding_format_of(body)?;
     let texts = texts_of(body.get("input"))?;
     let task = task_of(body);
-    let dimensions = dimensions_of(body);
+    let dimensions = dimensions_of(body)?;
     let view = model.view(&app, Need::Text, dimensions).await?;
     embeddings_of(view, texts, task, dimensions, encoding).await
 }
@@ -677,7 +603,7 @@ enum EncodingFormat {
 
 fn encoding_format_of(body: &Value) -> Result<EncodingFormat, ApiError> {
     match body.get("encoding_format") {
-        None => Ok(EncodingFormat::Float),
+        None | Some(Value::Null) => Ok(EncodingFormat::Float),
         Some(Value::String(format)) if format == "float" => Ok(EncodingFormat::Float),
         Some(Value::String(format)) if format == "base64" => Ok(EncodingFormat::Base64),
         Some(other) => {
@@ -718,8 +644,16 @@ fn embedding_list(model_id: &str, vectors: &[Vec<f32>], used: usize, encoding: E
     })
 }
 
-fn dimensions_of(body: &Value) -> Option<u64> {
-    body.get("dimensions").and_then(Value::as_u64)
+fn dimensions_of(body: &Value) -> Result<Option<u64>, ApiError> {
+    match body.get("dimensions") {
+        None | Some(Value::Null) => Ok(None),
+        Some(value) => match value.as_u64() {
+            Some(dim) => Ok(Some(dim)),
+            None => {
+                Err(ApiError::BadRequest(format!("dimensions must be a non-negative integer, not {value}")))
+            }
+        },
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -728,7 +662,11 @@ fn dimensions_of(body: &Value) -> Option<u64> {
 
 async fn rerank(State(app): State<Arc<App>>, model: ModelRef) -> Result<Json<Value>, ApiError> {
     let body = model.body();
-    let query = body.get("query").and_then(Value::as_str).unwrap_or("").to_string();
+    let query = body
+        .get("query")
+        .and_then(Value::as_str)
+        .ok_or_else(|| ApiError::BadRequest("missing field 'query'".to_string()))?
+        .to_string();
     let documents = documents_of(body.get("documents").or_else(|| body.get("texts")))?;
     let top_n = body.get("top_n").and_then(Value::as_u64).filter(|n| *n > 0).map(|n| n as usize);
     let view = model.view(&app, Need::Rerank, None).await?;
@@ -1011,14 +949,14 @@ fn body_value(body: Result<Json<Value>, JsonRejection>) -> Result<Value, ApiErro
     }
 }
 
-/// `input`: a string or a list of strings.
+/// `input`: a string or a non-empty list of strings.
 fn texts_of(value: Option<&Value>) -> Result<Vec<String>, ApiError> {
     match value {
         Some(Value::String(text)) => Ok(vec![text.clone()]),
-        Some(Value::Array(items)) if items.iter().all(Value::is_string) => {
+        Some(Value::Array(items)) if !items.is_empty() && items.iter().all(Value::is_string) => {
             Ok(items.iter().filter_map(Value::as_str).map(str::to_string).collect())
         }
-        _ => Err(ApiError::BadRequest("input must be a string or a list of strings".to_string())),
+        _ => Err(ApiError::BadRequest("input must be a string or a non-empty list of strings".to_string())),
     }
 }
 
@@ -1040,8 +978,16 @@ fn images_of(value: Option<&Value>) -> Result<Vec<Vec<u8>>, ApiError> {
                 "image (or input) must be a base64 string or a list of them".to_string(),
             ));
         };
-        let text = text.split_once(',').map(|(_, rest)| rest).unwrap_or(text);
-        let text: String = text.chars().filter(|c| !c.is_whitespace()).collect();
+        let trimmed = text.trim();
+        let payload = if trimmed.get(..5).is_some_and(|prefix| prefix.eq_ignore_ascii_case("data:")) {
+            trimmed
+                .split_once(',')
+                .map(|(_, rest)| rest)
+                .ok_or_else(|| ApiError::BadRequest("data: URI must contain a comma".to_string()))?
+        } else {
+            trimmed
+        };
+        let text: String = payload.chars().filter(|c| !c.is_whitespace()).collect();
         // Padded first (what okfgraph sends), then unpadded for looser clients.
         let bytes = base64::engine::general_purpose::STANDARD
             .decode(&text)
@@ -1103,6 +1049,7 @@ async fn blocking<T: Send + 'static>(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use plugin_common::admin::{constant_time_eq, is_loopback_host};
     use std::io::{Read, Write};
     use std::time::Duration;
 
@@ -1154,7 +1101,15 @@ mod tests {
         async fn start_device(token: Option<&str>, device: embroider::DeviceReq) -> TestHost {
             let host = host(device);
             let (pool, _opens) = crate::models::stub_pool(host.clone());
-            TestHost::serve(host, pool, token).await
+            TestHost::serve_bound(host, pool, token, false).await
+        }
+
+        /// A host whose router reports a non-loopback bind (Decision #1: a
+        /// deliberate non-loopback bind demands the bearer token on admin).
+        async fn start_exposed(token: Option<&str>) -> TestHost {
+            let host = host(embroider::DeviceReq::Cpu);
+            let (pool, _opens) = crate::models::stub_pool(host.clone());
+            TestHost::serve_bound(host, pool, token, true).await
         }
 
         /// A host whose stub embed/vision sessions return small deterministic
@@ -1171,13 +1126,14 @@ mod tests {
                     })
                 }),
             );
-            TestHost::serve(host, pool, None).await
+            TestHost::serve_bound(host, pool, None, false).await
         }
 
-        async fn serve(host: Host, pool: Pool, token: Option<&str>) -> TestHost {
+        async fn serve_bound(host: Host, pool: Pool, token: Option<&str>, exposed: bool) -> TestHost {
             let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0)).await.expect("bind");
             let address = listener.local_addr().expect("the bound address");
             let (shutdown, mut stop) = tokio::sync::watch::channel(false);
+            let bound = if exposed { SocketAddr::from(([0, 0, 0, 0], address.port())) } else { address };
             let app = Arc::new(App {
                 pool: Arc::new(pool),
                 declared: Vec::new(),
@@ -1185,7 +1141,7 @@ mod tests {
                 // A host with no GPU, so `/health` resolves `auto` to `cpu`
                 // without probing ONNX Runtime.
                 runtime: json!({"cuda_usable": false}),
-                bound: address,
+                bound,
                 token: token.map(Arc::from),
                 shutdown,
             });
@@ -1354,8 +1310,21 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn the_admin_routes_need_the_bearer_token() {
+    async fn loopback_admin_routes_are_open_with_a_configured_token() {
         let host = TestHost::start(Some("s3cret")).await;
+        let body = load(EMBED, None);
+        let answer = host.post("/admin/unload", &body).await;
+        assert_eq!(answer.status, 200, "loopback admin is open: {}", answer.body);
+        assert_eq!(answer.json()["error"], Value::Null);
+        assert_eq!(host.get("/health").await.json()["auth"], "none");
+        // The loopback Host guard still applies.
+        let attacker = host.post_as("attacker.example:8080", "/admin/unload", &body).await;
+        assert_eq!(attacker.status, 421, "{}", attacker.body);
+    }
+
+    #[tokio::test]
+    async fn a_non_loopback_admin_route_needs_the_bearer_token() {
+        let host = TestHost::start_exposed(Some("s3cret")).await;
         let body = load(EMBED, Some(512));
         for path in ["/admin/load", "/admin/unload", "/admin/shutdown"] {
             let refused = host.post(path, &body).await;
@@ -1872,6 +1841,55 @@ mod tests {
             "{}",
             refused.body
         );
+
+        // `encoding_format: null` reads as the default float encoding.
+        let null_format = host
+            .post(
+                "/v1/embeddings",
+                &json!({"input": ["alpha", "beta"], "model": EMBED, "encoding_format": null}).to_string(),
+            )
+            .await;
+        assert_eq!(null_format.status, 200, "{}", null_format.body);
+        assert_eq!(null_format.json()["data"], default["data"]);
+
+        // An empty input list is refused before any session opens.
+        let empty = host.post("/v1/embeddings", &json!({"input": [], "model": EMBED}).to_string()).await;
+        assert_eq!(empty.status, 400, "{}", empty.body);
+        assert!(
+            empty.json()["error"].as_str().unwrap_or_default().contains("non-empty list"),
+            "{}",
+            empty.body
+        );
+    }
+
+    #[tokio::test]
+    async fn rerank_requires_query_and_images_require_data_uri_comma() {
+        let host = TestHost::start_embedding().await;
+        let missing_query = host.post("/v1/rerank", &json!({"documents": ["a"]}).to_string()).await;
+        assert_eq!(missing_query.status, 400, "{}", missing_query.body);
+        assert!(
+            missing_query.json()["error"].as_str().unwrap_or_default().contains("query"),
+            "{}",
+            missing_query.body
+        );
+
+        let no_comma = host
+            .post(
+                "/v1/images/embeddings",
+                &json!({"image": "data:image/png;base64", "model": VISION}).to_string(),
+            )
+            .await;
+        assert_eq!(no_comma.status, 400, "{}", no_comma.body);
+        assert!(no_comma.json()["error"].as_str().unwrap_or_default().contains("comma"), "{}", no_comma.body);
+
+        let image = base64::engine::general_purpose::STANDARD.encode(tiny_png());
+        let data_uri = host
+            .post(
+                "/v1/images/embeddings",
+                &json!({"image": format!("data:image/png;base64,{image}"), "model": VISION}).to_string(),
+            )
+            .await;
+        assert_eq!(data_uri.status, 200, "{}", data_uri.body);
     }
 
     #[tokio::test]
@@ -2022,7 +2040,7 @@ mod tests {
     /// every way.
     #[tokio::test]
     async fn the_bearer_scheme_is_matched_case_insensitively() {
-        let host = TestHost::start(Some("s3cret")).await;
+        let host = TestHost::start_exposed(Some("s3cret")).await;
         let body = load(EMBED, None);
         for scheme in ["Bearer", "bearer", "BEARER", "bEaReR"] {
             let header = format!("{scheme} s3cret");

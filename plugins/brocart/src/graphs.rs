@@ -12,6 +12,7 @@
 
 use std::collections::HashMap;
 use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Condvar, Mutex, OnceLock};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
@@ -29,6 +30,13 @@ pub const DEFAULT_MODEL_ID: &str = "google/embeddinggemma-2";
 
 /// Default vector width when a graph does not name one.
 pub const DEFAULT_EMBEDDING_DIM: i64 = 512;
+
+/// The embedding ladder widths a graph may be built at.
+pub const LADDER_DIMS: &[i64] = &[32, 64, 128, 256, 512, 768, 1024];
+
+/// How long a failed start is reported to concurrent/subsequent callers before
+/// one new attempt may start (prevents `Slot::Failed` thundering-herd retries).
+const FAILURE_TTL: Duration = Duration::from_secs(2);
 
 /// Default per-graph idle exit, matching embroider/bobine's idle default.
 pub const DEFAULT_IDLE_EXIT: Duration = Duration::from_secs(600);
@@ -73,11 +81,16 @@ impl GraphOptions {
         self
     }
 
-    pub fn embedding_dim(mut self, dim: i64) -> Self {
-        if (32..=1024).contains(&dim) {
+    pub fn embedding_dim(mut self, dim: i64) -> Result<Self, String> {
+        if LADDER_DIMS.contains(&dim) {
             self.embedding_dim = dim;
+            Ok(self)
+        } else {
+            Err(format!(
+                "embedding_dim {dim} is not one of the ladder widths {}",
+                LADDER_DIMS.iter().map(i64::to_string).collect::<Vec<_>>().join(", ")
+            ))
         }
-        self
     }
 }
 
@@ -93,6 +106,9 @@ pub struct GraphHandle {
     pub space: Option<String>,
     pub pid: Option<u32>,
     pub owned: bool,
+    /// Refcounted embroider view pins held by this open graph; released on
+    /// close so the host can evict unused sessions.
+    pub pins: Vec<embedding::ViewPin>,
 }
 
 impl GraphHandle {
@@ -113,7 +129,7 @@ impl GraphHandle {
 enum Slot {
     Starting,
     Ready(GraphHandle),
-    Failed(String),
+    Failed { message: String, at: Instant },
 }
 
 struct RegistryState {
@@ -124,9 +140,12 @@ struct RegistryState {
 pub struct GraphManager {
     state: Mutex<RegistryState>,
     ready: Condvar,
-    threads: Mutex<HashMap<String, JoinHandle<()>>>,
+    threads: Mutex<HashMap<String, Vec<JoinHandle<()>>>>,
     idle_exit: Duration,
 }
+
+type StartFailure = (String, Option<JoinHandle<()>>);
+type StartResult = Result<(GraphHandle, Option<JoinHandle<()>>), StartFailure>;
 
 impl GraphManager {
     /// A manager whose graph servers exit after *idle_exit* with no lease, job
@@ -160,6 +179,9 @@ impl GraphManager {
             let mut state = self.state.lock().unwrap_or_else(|err| err.into_inner());
             match state.slots.get(&key) {
                 Some(Slot::Ready(handle)) => {
+                    if let Some(mismatch) = options_mismatch(handle, &options) {
+                        return Err(format!("knowledge graph '{key}' is already open with {mismatch}"));
+                    }
                     let handle = handle.clone();
                     drop(state);
                     if let Some(url) = blocking::discover(&key, Duration::from_secs(2)) {
@@ -168,11 +190,18 @@ impl GraphManager {
                         return Ok(live);
                     }
                     // The server exited (idle exit, admin shutdown or crash):
-                    // forget it and start a fresh owner on the next pass.
+                    // forget it, release its pins and clean up its thread
+                    // before a fresh owner starts.
                     let mut state = self.state.lock().unwrap_or_else(|err| err.into_inner());
-                    if matches!(state.slots.get(&key), Some(Slot::Ready(_))) {
-                        state.slots.remove(&key);
+                    let stale = match state.slots.get(&key) {
+                        Some(Slot::Ready(current)) if current.url == handle.url => state.slots.remove(&key),
+                        _ => None,
+                    };
+                    drop(state);
+                    if let Some(Slot::Ready(old)) = stale {
+                        embedding::release_pins(&old.pins);
                     }
+                    self.join_threads(&key);
                     continue;
                 }
                 Some(Slot::Starting) => {
@@ -180,10 +209,15 @@ impl GraphManager {
                     drop(state);
                     continue;
                 }
-                Some(Slot::Failed(message)) => {
+                Some(Slot::Failed { message, at }) => {
                     let message = message.clone();
+                    let elapsed = at.elapsed();
+                    if elapsed < FAILURE_TTL {
+                        return Err(message);
+                    }
                     state.slots.remove(&key);
-                    return Err(message);
+                    drop(state);
+                    continue;
                 }
                 None => {
                     state.slots.insert(key.clone(), Slot::Starting);
@@ -196,21 +230,42 @@ impl GraphManager {
                                 self.threads
                                     .lock()
                                     .unwrap_or_else(|err| err.into_inner())
-                                    .insert(key.clone(), thread);
+                                    .entry(key.clone())
+                                    .or_default()
+                                    .push(thread);
                             }
                             state.slots.insert(key.clone(), Slot::Ready(handle.clone()));
                             self.ready.notify_all();
                             return Ok(handle);
                         }
-                        Err(message) => {
-                            state.slots.insert(key.clone(), Slot::Failed(message.clone()));
+                        Err((message, orphan_thread)) => {
+                            if let Some(thread) = orphan_thread {
+                                self.threads
+                                    .lock()
+                                    .unwrap_or_else(|err| err.into_inner())
+                                    .entry(key.clone())
+                                    .or_default()
+                                    .push(thread);
+                            }
+                            // Keep the failure visible briefly so waiters wake
+                            // and return it instead of all retrying at once.
+                            state.slots.insert(
+                                key.clone(),
+                                Slot::Failed { message: message.clone(), at: Instant::now() },
+                            );
                             self.ready.notify_all();
-                            state.slots.remove(&key);
                             return Err(message);
                         }
                     }
                 }
             }
+        }
+    }
+
+    fn join_threads(&self, key: &str) {
+        let threads = self.threads.lock().unwrap_or_else(|err| err.into_inner()).remove(key);
+        if let Some(threads) = threads {
+            join_briefly(threads);
         }
     }
 
@@ -222,8 +277,22 @@ impl GraphManager {
         params: &Map<String, Value>,
         create: bool,
     ) -> Result<Value, String> {
+        self.call_op_cancellable(options, op, params, create, None)
+    }
+
+    /// [`GraphManager::call_op`] with a cooperative cancellation flag: long
+    /// job ops (`reembed`, `import_files`, ...) are submitted through
+    /// OKFgraph's `/jobs/{op}` API and cancelled with `/jobs/{id}/cancel`.
+    pub fn call_op_cancellable(
+        &self,
+        options: GraphOptions,
+        op: &str,
+        params: &Map<String, Value>,
+        create: bool,
+        cancel: Option<&AtomicBool>,
+    ) -> Result<Value, String> {
         let handle = self.ensure(options, create)?;
-        call_handle(&handle, op, params)
+        call_handle_cancellable(&handle, op, params, cancel)
     }
 
     /// Every graph this process currently knows as ready.
@@ -254,9 +323,8 @@ impl GraphManager {
         if handle.owned {
             let _ = admin_shutdown(&handle);
         }
-        if let Some(thread) = self.threads.lock().unwrap_or_else(|err| err.into_inner()).remove(&key) {
-            join_briefly(vec![thread]);
-        }
+        embedding::release_pins(&handle.pins);
+        self.join_threads(&key);
         Ok(())
     }
 
@@ -268,44 +336,72 @@ impl GraphManager {
                 .slots
                 .drain()
                 .filter_map(|(_, slot)| match slot {
-                    Slot::Ready(handle) if handle.owned => Some(handle),
+                    Slot::Ready(handle) => Some(handle),
                     _ => None,
                 })
                 .collect()
         };
-        for handle in handles {
-            let _ = admin_shutdown(&handle);
+        for handle in &handles {
+            if handle.owned {
+                let _ = admin_shutdown(handle);
+            }
+            embedding::release_pins(&handle.pins);
         }
         let threads: Vec<JoinHandle<()>> =
-            self.threads.lock().unwrap_or_else(|err| err.into_inner()).drain().map(|(_, h)| h).collect();
+            self.threads.lock().unwrap_or_else(|err| err.into_inner()).drain().flat_map(|(_, h)| h).collect();
         join_briefly(threads);
     }
 
-    fn start_graph(
-        &self,
-        key: &str,
-        options: &GraphOptions,
-    ) -> Result<(GraphHandle, Option<JoinHandle<()>>), String> {
+    fn start_graph(&self, key: &str, options: &GraphOptions) -> StartResult {
         // Another process (okf serve, another Brocart) may already own it.
         if let Some(url) = blocking::discover(key, Duration::from_secs(2)) {
             return Ok((self.existing_handle(key, options, url), None));
         }
-        let host_url = embedding::ensure_host()?;
-        let text_endpoint =
-            embedding::view_endpoint(&host_url, &options.model_id, Some(options.embedding_dim))?;
+        let host_url = embedding::ensure_host().map_err(|message| (message, None))?;
+        let text_pin = embedding::acquire_view(&host_url, &options.model_id, Some(options.embedding_dim))
+            .map_err(|err| {
+                (
+                    format!(
+                        "embroider at {host_url} cannot serve {} at {} dims: {err}. Start embroider \
+                         without an admin token, or load {} on it first.",
+                        options.model_id, options.embedding_dim, options.model_id
+                    ),
+                    None,
+                )
+            })?;
+        let text_endpoint = text_pin.endpoint().to_string();
+        let mut pins = vec![text_pin];
         let defaults = Settings::default();
         let image_model_id = okfgraph::embed::default_image_model_id(&options.model_id);
         let rerank_model_id = defaults.rerank_model_id.clone();
-        // Each HTTP lane reads the first row of GET /v1/models, so image and
-        // rerank need their own scoped view. When the host has no such model,
-        // point that lane at the text view instead of failing graph open:
-        // OKFgraph opens the lane lazily and the first image/rerank call
-        // reports CONFIG_INVALID naming the lane and its model.
+        // Optional lanes: only a host that genuinely lacks the model (400/404)
+        // leaves the lane disabled (`"none"`). HTTP 5xx, auth failures and
+        // transport errors fail graph open instead of being swallowed.
         let image_endpoint =
-            embedding::view_endpoint(&host_url, &image_model_id, Some(options.embedding_dim))
-                .unwrap_or_else(|_| text_endpoint.clone());
-        let rerank_endpoint = embedding::view_endpoint(&host_url, &rerank_model_id, None)
-            .unwrap_or_else(|_| text_endpoint.clone());
+            match embedding::acquire_view(&host_url, &image_model_id, Some(options.embedding_dim)) {
+                Ok(pin) => {
+                    let endpoint = pin.endpoint().to_string();
+                    pins.push(pin);
+                    Some(endpoint)
+                }
+                Err(embedding::ViewError::Unavailable(_)) => None,
+                Err(err) => {
+                    embedding::release_pins(&pins);
+                    return Err((format!("embroider image lane for {image_model_id} failed: {err}"), None));
+                }
+            };
+        let rerank_endpoint = match embedding::acquire_view(&host_url, &rerank_model_id, None) {
+            Ok(pin) => {
+                let endpoint = pin.endpoint().to_string();
+                pins.push(pin);
+                Some(endpoint)
+            }
+            Err(embedding::ViewError::Unavailable(_)) => None,
+            Err(err) => {
+                embedding::release_pins(&pins);
+                return Err((format!("embroider rerank lane for {rerank_model_id} failed: {err}"), None));
+            }
+        };
         let mut map = Map::new();
         map.insert("db_path".into(), json!(key));
         if let Some(bundle) = options.bundle_root.as_deref().filter(|root| !root.trim().is_empty()) {
@@ -315,12 +411,29 @@ impl GraphManager {
         map.insert("embedding_dim".into(), json!(options.embedding_dim));
         map.insert("image_model_id".into(), json!(image_model_id));
         map.insert("rerank_model_id".into(), json!(rerank_model_id));
-        let base =
-            Settings::from_map(&map).map_err(|err| format!("graph settings refused: {}", err.message))?;
-        let settings = embedding::apply_settings(&base, &text_endpoint, &image_endpoint, &rerank_endpoint)?;
+        let base = match Settings::from_map(&map) {
+            Ok(base) => base,
+            Err(err) => {
+                embedding::release_pins(&pins);
+                return Err((format!("graph settings refused: {}", err.message), None));
+            }
+        };
+        let settings = match embedding::apply_settings(
+            &base,
+            &text_endpoint,
+            image_endpoint.as_deref(),
+            rerank_endpoint.as_deref(),
+        ) {
+            Ok(settings) => settings,
+            Err(message) => {
+                embedding::release_pins(&pins);
+                return Err((message, None));
+            }
+        };
         let (errors, _warnings) = settings.checks();
         if !errors.is_empty() {
-            return Err(format!("graph settings refused: {}", errors.join("; ")));
+            embedding::release_pins(&pins);
+            return Err((format!("graph settings refused: {}", errors.join("; ")), None));
         }
         let serve_options = ServeOptions {
             listen: "127.0.0.1:0".into(),
@@ -332,42 +445,57 @@ impl GraphManager {
         let (exit_tx, exit_rx) = std::sync::mpsc::channel::<Result<(), String>>();
         let thread_key = key.to_string();
         let thread_settings = settings.clone();
-        let thread = std::thread::Builder::new()
+        let thread = match std::thread::Builder::new()
             .name(format!("brocart-graph-{}", short_name(key)))
             .spawn(move || {
                 let result = okfgraph::server::serve_with(&thread_settings, &serve_options)
                     .map(|_| ())
                     .map_err(|err| format!("{}: {}", err.code, err.message));
                 let _ = exit_tx.send(result);
-            })
-            .map_err(|err| format!("cannot start the graph server thread: {err}"))?;
+            }) {
+            Ok(thread) => thread,
+            Err(err) => {
+                embedding::release_pins(&pins);
+                return Err((format!("cannot start the graph server thread: {err}"), None));
+            }
+        };
 
         let deadline = Instant::now() + START_TIMEOUT;
         loop {
             if let Some(url) = blocking::discover(key, Duration::from_millis(500)) {
                 let mut handle = self.existing_handle(key, options, url);
                 handle.owned = true;
+                handle.pins = pins;
                 return Ok((handle, Some(thread)));
             }
             match exit_rx.try_recv() {
                 Ok(Err(message)) => {
                     let _ = thread.join();
+                    embedding::release_pins(&pins);
                     // A concurrent owner may have won the database lock; attach
                     // to it when it is healthy.
                     if let Some(url) = blocking::discover(key, Duration::from_secs(1)) {
                         return Ok((self.existing_handle(key, options, url), None));
                     }
-                    return Err(format!("cannot serve knowledge graph '{thread_key}': {message}"));
+                    return Err((format!("cannot serve knowledge graph '{thread_key}': {message}"), None));
                 }
                 Ok(Ok(())) => {
                     let _ = thread.join();
-                    return Err(format!(
-                        "the graph server for '{thread_key}' stopped before publishing its discovery record"
+                    embedding::release_pins(&pins);
+                    return Err((
+                        format!(
+                            "the graph server for '{thread_key}' stopped before publishing its discovery record"
+                        ),
+                        None,
                     ));
                 }
                 Err(std::sync::mpsc::TryRecvError::Empty) => {}
                 Err(std::sync::mpsc::TryRecvError::Disconnected) => {
-                    return Err(format!("the graph server thread for '{thread_key}' ended unexpectedly"));
+                    embedding::release_pins(&pins);
+                    return Err((
+                        format!("the graph server thread for '{thread_key}' ended unexpectedly"),
+                        Some(thread),
+                    ));
                 }
             }
             if Instant::now() >= deadline {
@@ -376,9 +504,20 @@ impl GraphManager {
                 if let Some(url) = blocking::discover(key, Duration::from_secs(1)) {
                     let _ = admin_shutdown_url(&url, key, None);
                 }
-                return Err(format!(
-                    "timed out after {}s waiting for the graph server for '{thread_key}' to answer",
-                    START_TIMEOUT.as_secs()
+                embedding::release_pins(&pins);
+                let orphan = if thread.is_finished() {
+                    let _ = thread.join();
+                    None
+                } else {
+                    // Track the timed-out spawn thread so shutdown joins it.
+                    Some(thread)
+                };
+                return Err((
+                    format!(
+                        "timed out after {}s waiting for the graph server for '{thread_key}' to answer",
+                        START_TIMEOUT.as_secs()
+                    ),
+                    orphan,
                 ));
             }
             std::thread::sleep(Duration::from_millis(50));
@@ -396,6 +535,7 @@ impl GraphManager {
             space: None,
             pid: None,
             owned: false,
+            pins: Vec::new(),
         };
         if let Ok(client) = OpHttpClient::with_timeout(&handle.url, Duration::from_secs(5)) {
             let client = client.with_token(okfgraph::client::token_for(key));
@@ -411,6 +551,30 @@ impl GraphManager {
         }
         handle
     }
+}
+
+/// Describe how *options* disagree with an already-open graph, or `None`.
+fn options_mismatch(handle: &GraphHandle, options: &GraphOptions) -> Option<String> {
+    let requested_root = options.bundle_root.as_deref().map(str::trim).filter(|root| !root.is_empty());
+    let open_root = handle.bundle_root.as_deref().map(str::trim).filter(|root| !root.is_empty());
+    // An omitted requested bundle root identifies the graph by db_path and
+    // inherits the open owner's root; an explicit different root is refused.
+    if handle.model_id != options.model_id
+        || handle.embedding_dim != options.embedding_dim
+        || requested_root.is_some_and(|root| open_root != Some(root))
+    {
+        return Some(format!(
+            "model_id {:?}, embedding_dim {}, bundle_root {:?} (requested model_id {:?}, \
+             embedding_dim {}, bundle_root {:?}); close it first",
+            handle.model_id,
+            handle.embedding_dim,
+            open_root,
+            options.model_id,
+            options.embedding_dim,
+            requested_root
+        ));
+    }
+    None
 }
 
 /// The process-wide graph manager.
@@ -430,11 +594,70 @@ pub fn init(idle_exit: Duration) {
 /// OKFgraph's Router embeds text queries, reranks and encodes images over the
 /// per-graph HTTP lanes selected by [`embedding::apply_settings`], so callers
 /// pass the op's own parameters and never supply a `query_vector`.
-pub fn call_handle(handle: &GraphHandle, op: &str, params: &Map<String, Value>) -> Result<Value, String> {
+///
+/// OKFgraph ops that run as background jobs and can be cancelled.
+const JOB_OPS: &[&str] =
+    &["reembed", "import_files", "import_bundle", "sync", "produce", "reindex", "export_bundle"];
+
+pub fn call_handle_cancellable(
+    handle: &GraphHandle,
+    op: &str,
+    params: &Map<String, Value>,
+    cancel: Option<&AtomicBool>,
+) -> Result<Value, String> {
     let client = OpHttpClient::with_timeout(&handle.url, OP_TIMEOUT)
         .map_err(|err| format!("graph client: {}", err.message))?
         .with_token(okfgraph::client::token_for(&handle.db_path));
+    if let Some(cancel) = cancel {
+        if cancel.load(Ordering::Acquire) {
+            return Err(format!("{op} was cancelled before it started"));
+        }
+        if JOB_OPS.contains(&op) {
+            return call_job(&client, op, params, cancel);
+        }
+    }
     client.call(op, params).map_err(|err| format_error(&err))
+}
+
+fn call_job(
+    client: &OpHttpClient,
+    op: &str,
+    params: &Map<String, Value>,
+    cancel: &AtomicBool,
+) -> Result<Value, String> {
+    let submitted = client
+        .request("POST", &format!("/jobs/{op}"), Some(Value::Object(params.clone())))
+        .map_err(|err| format_error(&err))?;
+    let job_id = submitted
+        .get("job")
+        .and_then(Value::as_str)
+        .ok_or_else(|| format!("{op} job submission answered without a job id"))?
+        .to_string();
+    let mut cancel_sent = false;
+    loop {
+        if cancel.load(Ordering::Acquire) && !cancel_sent {
+            let _ = client.request("POST", &format!("/jobs/{job_id}/cancel"), None);
+            cancel_sent = true;
+        }
+        let view =
+            client.request("GET", &format!("/jobs/{job_id}"), None).map_err(|err| format_error(&err))?;
+        let status = view.get("status").and_then(Value::as_str).unwrap_or("");
+        match status {
+            "done" => return Ok(view.get("result").cloned().unwrap_or(Value::Null)),
+            "cancelled" => return Err(format!("{op} was cancelled")),
+            "failed" => {
+                let error = view.get("error").cloned().unwrap_or(Value::Null);
+                let message = error
+                    .get("message")
+                    .and_then(Value::as_str)
+                    .map(str::to_string)
+                    .unwrap_or_else(|| error.to_string());
+                let code = error.get("code").and_then(Value::as_str).unwrap_or("FAILED");
+                return Err(format!("{code}: {message}"));
+            }
+            _ => std::thread::sleep(Duration::from_millis(50)),
+        }
+    }
 }
 
 /// `GET /health` on an already-resolved graph owner.
@@ -517,16 +740,70 @@ mod tests {
     use super::*;
 
     #[test]
-    fn graph_options_default_and_clamp() {
+    fn graph_options_default_and_validate_the_ladder() {
         let options = GraphOptions::new("g.db");
         assert_eq!(options.model_id, DEFAULT_MODEL_ID);
         assert_eq!(options.embedding_dim, 512);
-        let adjusted = options.embedding_dim(768).model_id("other/model");
+        let adjusted = options.embedding_dim(768).expect("768 is on the ladder").model_id("other/model");
         assert_eq!(adjusted.embedding_dim, 768);
         assert_eq!(adjusted.model_id, "other/model");
-        let unchanged = adjusted.embedding_dim(1).model_id("  ");
+        let unchanged = adjusted.model_id("  ");
         assert_eq!(unchanged.embedding_dim, 768);
         assert_eq!(unchanged.model_id, "other/model");
+        // Invalid widths are refused instead of silently clamped to 512.
+        assert!(GraphOptions::new("g.db").embedding_dim(1).is_err());
+        assert!(GraphOptions::new("g.db").embedding_dim(16).is_err());
+        assert!(GraphOptions::new("g.db").embedding_dim(2048).is_err());
+    }
+
+    #[test]
+    fn an_open_graph_rejects_mismatched_options() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = dir.path().join("g.db");
+        std::fs::write(&db, b"").unwrap();
+        let manager = GraphManager::new(Duration::ZERO);
+        let open = GraphHandle {
+            db_path: canonical_db_path(db.to_str().unwrap()),
+            url: "http://127.0.0.1:1".to_string(),
+            bundle_root: None,
+            model_id: "a/b".to_string(),
+            embedding_dim: 512,
+            lane: "B".to_string(),
+            space: None,
+            pid: None,
+            owned: false,
+            pins: Vec::new(),
+        };
+        let requested = GraphOptions::new(db.to_string_lossy()).model_id("c/d");
+        let mismatch = options_mismatch(&open, &requested).expect("model mismatch");
+        assert!(mismatch.contains("a/b") && mismatch.contains("c/d"), "{mismatch}");
+        let same = GraphOptions::new(db.to_string_lossy()).model_id("a/b").embedding_dim(512).expect("512");
+        assert!(options_mismatch(&open, &same).is_none());
+        // A Ready slot with mismatched options is rejected through ensure().
+        manager.state.lock().unwrap().slots.insert(open.db_path.clone(), Slot::Ready(open));
+        let err = manager.ensure(requested, false).expect_err("mismatch refused");
+        assert!(err.contains("already open"), "{err}");
+    }
+
+    #[test]
+    fn a_failed_start_is_reported_to_waiters_without_restarting() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = dir.path().join("g.db");
+        std::fs::write(&db, b"").unwrap();
+        let manager = GraphManager::new(Duration::ZERO);
+        let key = canonical_db_path(db.to_str().unwrap());
+        manager.state.lock().unwrap().slots.insert(
+            key.clone(),
+            Slot::Failed { message: "upstream refused".to_string(), at: Instant::now() },
+        );
+        let err = manager
+            .ensure(GraphOptions::new(db.to_string_lossy()), true)
+            .expect_err("failure stays cached for its TTL");
+        assert_eq!(err, "upstream refused");
+        assert!(
+            matches!(manager.state.lock().unwrap().slots.get(&key), Some(Slot::Failed { .. })),
+            "the failure entry is kept inside the TTL"
+        );
     }
 
     #[test]

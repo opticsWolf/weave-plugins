@@ -24,10 +24,9 @@ mod convert;
 mod node;
 mod ort;
 mod routes;
-mod service;
 mod version;
 
-use std::io::{BufRead, Write};
+use std::io::Write;
 use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -228,6 +227,12 @@ fn main() -> ExitCode {
             return ExitCode::from(2);
         }
     };
+    if let Mode::Listen(addr) = options.mode {
+        if let Err(message) = validate_bind(addr, token.is_some()) {
+            eprintln!("bobine-plugin: {message}");
+            return ExitCode::from(2);
+        }
+    }
     // D11: resolve ONNX Runtime before bobine/ort is touched, and fail clearly
     // naming embroider when there is none.
     let resolved_ort = match ort::resolve() {
@@ -257,7 +262,7 @@ fn main() -> ExitCode {
 /// guards the admin routes. An empty line or an empty variable is not a token.
 fn startup_token(options: &Options) -> Result<Option<Arc<str>>, String> {
     if options.token_stdin {
-        return read_token_stdin().map(|token| Some(Arc::<str>::from(token)));
+        return plugin_common::admin::read_token_stdin().map(|token| Some(Arc::<str>::from(token)));
     }
     for key in ["BOBINE_PLUGIN_TOKEN", "SILK_ONNX_TOKEN"] {
         if let Ok(raw) = std::env::var(key) {
@@ -270,30 +275,37 @@ fn startup_token(options: &Options) -> Result<Option<Arc<str>>, String> {
     Ok(None)
 }
 
-/// One line from stdin, trimmed. A manager hands it the token it generated so
-/// the secret never reaches a command line (where every process can read it).
-fn read_token_stdin() -> Result<String, String> {
-    let mut line = String::new();
-    let read = std::io::stdin().lock().read_line(&mut line).map_err(|err| format!("--token-stdin: {err}"))?;
-    if read == 0 {
-        return Err("--token-stdin: stdin closed before a token line".to_string());
+/// Refuse a standalone bind outside loopback without an admin token; a
+/// non-loopback bind is always bearer-guarded (`--token-stdin` or the env
+/// token fallbacks).
+fn validate_bind(addr: SocketAddr, token_configured: bool) -> Result<(), String> {
+    if !addr.ip().is_loopback() && !token_configured {
+        return Err(format!(
+            "--listen {addr} binds a non-loopback address without an admin token; pass --token-stdin, \
+             BOBINE_PLUGIN_TOKEN or SILK_ONNX_TOKEN"
+        ));
     }
-    let token = line.trim().to_string();
-    if token.is_empty() {
-        return Err("--token-stdin: the token line is empty".to_string());
-    }
-    Ok(token)
+    Ok(())
 }
 
+/// Probe the active device. `cpu` stays CPU; `auto`/`cuda` use CUDA only when
+/// the loaded ONNX Runtime library registers it (matching embroider's
+/// `resolved_device`).
 fn resolved_device(device: Device) -> &'static str {
     match device {
-        Device::Auto | Device::Cpu => "cpu",
-        Device::Cuda => "cuda",
+        Device::Cpu => "cpu",
+        Device::Auto | Device::Cuda => {
+            if bobine::runtime::execution_providers().contains(&"cuda") {
+                "cuda"
+            } else {
+                "cpu"
+            }
+        }
     }
 }
 
 fn make_pool(options: &Options) -> Arc<ConverterPool> {
-    Arc::new(ConverterPool::new(options.cache_dir.clone(), options.idle))
+    Arc::new(ConverterPool::new(options.cache_dir.clone(), options.idle, options.device))
 }
 
 /// Publish `<state_dir>/bobine.json` after the listener is bound, using the
@@ -338,6 +350,7 @@ fn serve_standalone(
             bound: address,
             token,
             shutdown,
+            service_mode: false,
         });
         let discovery = publish_discovery(&address)?;
 
@@ -414,6 +427,7 @@ fn serve_weave_node(options: Options, token: Option<Arc<str>>, ort: ort::Resolve
                     bound: address,
                     token,
                     shutdown: shutdown_for_http,
+                    service_mode: true,
                 });
                 spawn_idle_ticker(Arc::clone(&app.converters), idle);
                 // Service mode always binds loopback, so loopback Host names
@@ -451,7 +465,12 @@ fn serve_weave_node(options: Options, token: Option<Arc<str>>, ort: ort::Resolve
     };
     eprintln!("bobine-plugin: weave-node service HTTP on http://{address}");
 
-    let service_result = service::run(&node::WEAVE_NODES);
+    let service_result = plugin_common::service::run(
+        &node::WEAVE_NODES,
+        plugin_common::service::ServiceConfig { contracts: "{}", rpc: None, detach: Some(node::detach) },
+    );
+    // Service shutdown joins detached workers inside `service::run` before
+    // this returns; stop any remaining warm converters now.
     let _ = shutdown.send(true);
     let http_result = handle.join().unwrap_or_else(|_| Err("HTTP thread panicked".to_string()));
     discovery.remove();
@@ -601,6 +620,15 @@ mod tests {
         assert_eq!(service.mode, Mode::WeaveNode);
         assert!(parse(&["--weave-node", "--listen", "127.0.0.1:0"]).is_err());
         assert!(parse(&["--weave-node", "--token-stdin"]).is_err());
+    }
+
+    #[test]
+    fn non_loopback_binds_require_an_admin_token() {
+        let wildcard: SocketAddr = "0.0.0.0:0".parse().unwrap();
+        let message = validate_bind(wildcard, false).expect_err("non-loopback without token");
+        assert!(message.contains("--token-stdin"), "{message}");
+        assert!(validate_bind(wildcard, true).is_ok());
+        assert!(validate_bind("127.0.0.1:0".parse().unwrap(), false).is_ok());
     }
 
     #[test]

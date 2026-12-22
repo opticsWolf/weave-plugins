@@ -151,7 +151,7 @@ fn convert_streams_ndjson_and_warms_a_converter() {
     assert_eq!(last["page_count"], 0);
     assert_eq!(last["image_count"], 0);
     assert_eq!(last["data_files"], serde_json::json!([]));
-    assert_eq!(last["describe"]["device_requested"], "auto");
+    assert_eq!(last["describe"]["device_requested"], "cpu");
     assert!(last["describe"]["passes"].is_object());
 
     let health = host.get("/health").json();
@@ -360,6 +360,41 @@ fn ort_resolves_from_the_embroider_plugin_directory() {
     assert_eq!(health["ort_dylib_exists"], true, "{health}");
     let resolved = PathBuf::from(health["ort_dylib"].as_str().expect("ort_dylib"));
     assert_eq!(std::fs::canonicalize(&resolved).unwrap(), std::fs::canonicalize(&library).unwrap());
+}
+
+#[test]
+fn user_plugin_dir_env_overrides_home_for_ort() {
+    let home = tempfile::tempdir().expect("home tempdir");
+    let root = tempfile::tempdir().expect("plugin root tempdir");
+    let library = root.path().join("opticswolf").join("embroider").join("bin").join(platform_library_name());
+    std::fs::create_dir_all(library.parent().unwrap()).unwrap();
+    std::fs::write(&library, b"not a real ONNX Runtime library").unwrap();
+    let home_text = home.path().to_string_lossy().into_owned();
+    let root_text = root.path().to_string_lossy().into_owned();
+    let host = Host::start_custom(
+        &["--listen", "127.0.0.1:0", "--device", "cpu"],
+        &[("WEAVE_USER_PLUGIN_DIR", &root_text), ("HOME", &home_text), ("USERPROFILE", &home_text)],
+        &["ORT_DYLIB_PATH"],
+        None,
+    );
+    let health = host.get("/health").json();
+    assert_eq!(health["ort_source"], "embroider", "{health}");
+    assert_eq!(health["ort_dylib_exists"], true, "{health}");
+    let resolved = PathBuf::from(health["ort_dylib"].as_str().expect("ort_dylib"));
+    assert_eq!(std::fs::canonicalize(&resolved).unwrap(), std::fs::canonicalize(&library).unwrap());
+}
+
+#[test]
+fn non_loopback_bind_without_token_is_refused_before_serving() {
+    let output = raw_binary()
+        .args(["--listen", "0.0.0.0:0", "--device", "cpu"])
+        .stdin(Stdio::null())
+        .output()
+        .expect("run bobine-plugin");
+    assert_eq!(output.status.code(), Some(2), "stderr: {}", String::from_utf8_lossy(&output.stderr));
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("--token-stdin"), "{stderr}");
+    assert!(output.stdout.is_empty(), "nothing may be served: {:?}", output.stdout);
 }
 
 #[test]

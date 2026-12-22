@@ -20,6 +20,8 @@ const NO_GRAPH: &str = "No knowledge graph connected: wire a brocart.knowledge_g
 #[derive(Default)]
 pub struct OkfIngestNode {
     graph: Option<GraphOptions>,
+    /// The full `knowledge_graph` handle wired in, preserved on pass-through.
+    input_handle: Option<Json>,
     sources: Json,
     tags: String,
     namespace: String,
@@ -231,7 +233,13 @@ impl Compute for OkfIngestNode {
             "refused": refused,
             "sources": rows,
         });
-        self.knowledge_graph = json!({"db_path": db});
+        let fallback = json!({
+            "db_path": db,
+            "bundle_root": options.bundle_root.clone(),
+            "model_id": options.model_id.clone(),
+            "embedding_dim": options.embedding_dim,
+        });
+        self.knowledge_graph = self.input_handle.clone().unwrap_or(fallback);
         let status = if total == 0 {
             format!("nothing to ingest · {db}")
         } else {
@@ -253,6 +261,7 @@ impl Node for OkfIngestNode {
     fn read(inputs: &Inputs) -> Result<Self, String> {
         Ok(OkfIngestNode {
             graph: common::graph_options(inputs)?,
+            input_handle: common::handle_value(inputs)?,
             sources: common::port_json(inputs, "sources"),
             tags: common::text_control(inputs, "tags", "")?,
             namespace: common::text_control(inputs, "namespace", "")?,

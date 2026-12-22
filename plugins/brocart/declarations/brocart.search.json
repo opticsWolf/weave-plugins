@@ -18,7 +18,6 @@
     "supersedes": []
   },
   "execution": "threaded",
-  "resident": false,
   "effects": {
     "reads": ["fs"],
     "writes": [],
@@ -37,7 +36,6 @@
         "required": false,
         "fallback": null,
         "shape_hint": "the handle a Knowledge Graph node outputs",
-        "streams": false,
         "description": "The graph to search; empty means the db_path control is the graph."
       },
       {
@@ -46,7 +44,6 @@
         "required": true,
         "fallback": null,
         "shape_hint": "the search text",
-        "streams": false,
         "description": "What to search for."
       }
     ],
@@ -54,13 +51,11 @@
       {
         "name": "hits",
         "type": "list",
-        "streams": false,
         "description": "Search hits in the graph's order."
       },
       {
         "name": "count",
         "type": "int",
-        "streams": false,
         "description": "How many hits came back."
       }
     ]
@@ -71,7 +66,7 @@
       "name": "db_path",
       "label": "Database",
       "description": "The graph to search when no graph handle is wired.",
-      "role": "BIDIRECTIONAL",
+      "role": "INTERNAL",
       "datatype": "filepath",
       "persisted": true,
       "default": "",
@@ -104,7 +99,12 @@
       "persisted": true,
       "default": "auto",
       "options": [
-        {"value": "auto", "label": "Graph default", "doc": "Let the graph choose its fused ranker."},
+        {
+          "value": "auto", "label": "Graph default", "doc": "Let the graph choose its fused ranker."
+        },
+        {
+          "value": "cross", "label": "Cross-encoder", "doc": "Rerank hits with embroider's cross-encoder model."
+        },
         {"value": "none", "label": "No rerank", "doc": "Return the raw vector or keyword order."}
       ]
     },

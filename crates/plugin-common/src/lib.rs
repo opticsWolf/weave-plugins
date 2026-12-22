@@ -12,16 +12,52 @@
 //! | `craie` | `--weave-node` | `serve --root <repo>` (RPC over stdio) |
 //! | `embroider` | `--weave-node` | `--listen <addr>` (HTTP) |
 //! | `bobine-plugin` | `--weave-node` | `--listen <addr>` (HTTP) |
+//! | `brocart` | `--weave-node` | `--listen <addr>` (HTTP) |
 //!
-//! The handlers live in the plugin crates. These types keep the accepted
-//! argument shapes in one place so the binaries cannot drift.
+//! The handlers live in the plugin crates. These types and helpers keep the
+//! accepted argument shapes, loopback/admin HTTP guards, discovery files and
+//! the weave-node service loop in one place so the binaries cannot drift.
 
 use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
+pub mod admin;
 pub mod discovery;
+pub mod http;
 pub mod ort;
+pub mod service;
+
+/// The plugin set install root: `$WEAVE_USER_PLUGIN_DIR` when set and
+/// non-empty (the layout `WRITING_A_PLUGIN.md` documents), otherwise
+/// `<home>/.weave/plugins`.
+pub fn user_plugin_root() -> Option<PathBuf> {
+    user_plugin_root_from(
+        std::env::var_os("WEAVE_USER_PLUGIN_DIR"),
+        std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")),
+    )
+}
+
+fn user_plugin_root_from(
+    plugin_dir: Option<std::ffi::OsString>,
+    home: Option<std::ffi::OsString>,
+) -> Option<PathBuf> {
+    if let Some(raw) = plugin_dir.filter(|value| !value.is_empty()) {
+        return Some(PathBuf::from(raw));
+    }
+    let home = home.filter(|value| !value.is_empty())?;
+    Some(PathBuf::from(home).join(".weave").join("plugins"))
+}
+
+/// The install directory for a plugin id (`publisher/id`) under
+/// [`user_plugin_root`].
+pub fn user_plugin_dir(plugin_id: &str) -> Option<PathBuf> {
+    let mut root = user_plugin_root()?;
+    for segment in plugin_id.split('/').filter(|segment| !segment.is_empty()) {
+        root.push(segment);
+    }
+    Some(root)
+}
 
 /// How a plugin binary was asked to run.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -151,5 +187,31 @@ mod tests {
         assert!(parse_listen("embroider", ["--listen="]).is_err());
         assert!(parse_listen("bobine-plugin", ["serve", "--root", "/tmp"]).is_err());
         assert!(parse_listen("bobine-plugin", Vec::<&str>::new()).is_err());
+    }
+
+    #[test]
+    fn plugin_root_honors_the_user_plugin_dir_override() {
+        let env = Some(std::ffi::OsString::from("D:/custom/plugins"));
+        assert_eq!(
+            user_plugin_root_from(env, Some(std::ffi::OsString::from("D:/home"))),
+            Some(PathBuf::from("D:/custom/plugins"))
+        );
+        assert_eq!(
+            user_plugin_root_from(
+                Some(std::ffi::OsString::from("")),
+                Some(std::ffi::OsString::from("D:/home"))
+            ),
+            Some(PathBuf::from("D:/home").join(".weave").join("plugins"))
+        );
+        assert_eq!(user_plugin_root_from(None, None), None);
+        let root = user_plugin_root_from(
+            Some(std::ffi::OsString::from("D:/custom/plugins")),
+            Some(std::ffi::OsString::from("D:/home")),
+        )
+        .expect("root");
+        assert_eq!(
+            root.join("opticswolf").join("embroider").join("bin"),
+            PathBuf::from("D:/custom/plugins/opticswolf/embroider/bin")
+        );
     }
 }

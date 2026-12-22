@@ -14,6 +14,14 @@ name = "Embroider"
 description = "Shared ONNX inference host: model registry and HTTP embeddings, rerank and image embeddings."
 license = "AGPL-3.0-only"
 
+# The inference host binds loopback HTTP, reads the Hugging Face cache, runs
+# ONNX sessions on worker threads and may use CUDA through ONNX Runtime.
+[capabilities]
+fs = ["*"]
+net = ["127.0.0.1", "localhost"]
+threads = true
+gpu = true
+
 [[component]]
 id = "embroider.service"
 provider = "process"

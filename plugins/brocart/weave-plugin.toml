@@ -3,7 +3,7 @@
 # Weave starts one service process (`brocart --weave-node`) for the set.
 # Brocart owns one `okf serve`-equivalent server per open graph and takes its
 # text, image and rerank lanes from embroider over HTTP (D11): it links no ONNX Runtime.
-format = "weave-plugin 1.2"
+format = "weave-plugin 1.3"
 
 [plugin]
 publisher = "opticswolf"
@@ -23,6 +23,17 @@ fs = ["*"]
 net = ["127.0.0.1", "localhost"]
 threads = true
 subprocess = true
+
+# Decision #2: Brocart registers the `okf_graph` handle port type it produces
+# and consumes (the knowledge graph handle carries db_path and its serving
+# metadata).
+[[port_type]]
+name = "okf_graph"
+base = "dict"
+description = "An OKF graph handle."
+encoding = '{"db_path": "/path/to/graph.kdb"}'
+required_keys = ["db_path"]
+schema = "schemas/okf_graph.json"
 
 [[component]]
 id = "brocart.service"

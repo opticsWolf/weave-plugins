@@ -1,15 +1,13 @@
 // Copyright (c) 2026 opticsWolf
 // SPDX-License-Identifier: AGPL-3.0-only
 
-//! The weave-node 2.0 service loop (`brocart --weave-node`).
+//! Shared weave-node 2.0 service loop (`--weave-node`), used by `bobine-plugin`
+//! and `brocart`.
 //!
-//! This mirrors the SDK's `process::serve_service` frame semantics, but returns
-//! cleanly on `bye` / end-of-file instead of calling `std::process::exit`: the
-//! host shuts its loopback HTTP server down, stops every graph owner and
-//! removes the discovery record before the process exits.
-//!
-//! RPC calls (`brocart.*`) run on their own threads so a slow graph op never
-//! holds up the host's other frames, as the process contract requires.
+//! Returns cleanly on `bye` / end-of-file instead of calling
+//! `std::process::exit`, cancelling and joining detached workers and in-flight
+//! RPCs before `plugin.release_all()` so the caller can stop its HTTP host and
+//! remove the discovery record.
 
 use std::collections::HashMap;
 use std::io::{self, BufReader, BufWriter, Read, Write};
@@ -151,6 +149,27 @@ impl Host for DetachedContext {
 
 pub type DetachedJob = Box<dyn FnOnce(DetachedContext) -> Result<Outputs, String> + Send>;
 
+/// The RPC handler signature: receives the method, params and the call's
+/// cancellation flag (set by `rpc_cancel`).
+pub type RpcHandler = fn(&str, &Json, &AtomicBool) -> Result<Json, Json>;
+
+/// Optional detached-kind dispatcher (`kind`, inputs, state).
+pub type DetachHandler = fn(&str, &Inputs, Option<&str>) -> Option<DetachedJob>;
+
+/// What one plugin service exposes besides its node kinds.
+#[derive(Clone, Copy)]
+pub struct ServiceConfig {
+    pub contracts: &'static str,
+    pub rpc: Option<RpcHandler>,
+    pub detach: Option<DetachHandler>,
+}
+
+impl ServiceConfig {
+    pub fn declarations_only() -> Self {
+        ServiceConfig { contracts: "{}", rpc: None, detach: None }
+    }
+}
+
 fn encode_hook_frame(ui: NodeUi) -> Result<(Json, Outgoing), String> {
     let mut outgoing = Outgoing::new();
     let mut effects = Vec::with_capacity(ui.effects.len());
@@ -189,22 +208,32 @@ fn error(out: &Out, message: &str) -> bool {
     send(out, &json!({"op": "error", "message": message}), &[])
 }
 
+fn send_rpc_result(out: &Out, id: u64, result: Result<Json, Json>) {
+    let reply = match result {
+        Ok(value) => json!({"op": "rpc_result", "id": id, "result": value}),
+        Err(error) => json!({"op": "rpc_result", "id": id, "error": error}),
+    };
+    send(out, &reply, &[]);
+}
+
 /// Serve *plugin* over stdio until the host sends `bye` or closes the pipe.
 ///
-/// Returns cleanly so the caller can stop the HTTP server and remove the
-/// discovery record; a write failure (host gone) is also a clean return.
-pub fn run(plugin: &'static Plugin) -> Result<(), String> {
+/// Cancels and joins detached workers and in-flight RPC threads before calling
+/// `plugin.release_all()`, so the caller can stop its HTTP host and remove the
+/// discovery record cleanly.
+pub fn run(plugin: &'static Plugin, config: ServiceConfig) -> Result<(), String> {
     let out: Out = Arc::new(Mutex::new(protocol_out()));
     if let Some(n) = std::env::var("WEAVE_NODE_THREADS").ok().and_then(|t| t.parse::<usize>().ok()) {
         weave_node::set_threads(n);
     }
+    let contracts: Json = serde_json::from_str(config.contracts).unwrap_or_else(|_| json!({}));
     let hello = json!({
         "op": "hello",
         "revision": "weave-node 2.0",
         "pid": std::process::id(),
         "crate": plugin.name,
         "version": plugin.version,
-        "contracts": {"okf-ops": "1"},
+        "contracts": contracts,
     });
     if !send(&out, &hello, &[]) {
         return Ok(());
@@ -213,11 +242,15 @@ pub fn run(plugin: &'static Plugin) -> Result<(), String> {
     let cancel = Arc::new(AtomicBool::new(false));
     let active_compute = Arc::new(AtomicU64::new(0));
     let detached: Arc<Mutex<HashMap<u64, Arc<AtomicBool>>>> = Arc::new(Mutex::new(HashMap::new()));
+    let detached_threads: Arc<Mutex<Vec<std::thread::JoinHandle<()>>>> = Arc::new(Mutex::new(Vec::new()));
+    let rpc_cancels: Arc<Mutex<HashMap<u64, Arc<AtomicBool>>>> = Arc::new(Mutex::new(HashMap::new()));
+    let rpc_threads: Arc<Mutex<Vec<std::thread::JoinHandle<()>>>> = Arc::new(Mutex::new(Vec::new()));
     let (tx, rx) = mpsc::channel::<(Json, Vec<u8>)>();
     {
         let cancel = Arc::clone(&cancel);
         let active_compute = Arc::clone(&active_compute);
         let detached = Arc::clone(&detached);
+        let rpc_cancels = Arc::clone(&rpc_cancels);
         std::thread::spawn(move || {
             let mut input = BufReader::new(io::stdin());
             loop {
@@ -233,6 +266,16 @@ pub fn run(plugin: &'static Plugin) -> Result<(), String> {
                         flag.store(true, Ordering::Release);
                     } else if instance.is_none_or(|id| id == active_compute.load(Ordering::Acquire)) {
                         cancel.store(true, Ordering::Release);
+                    }
+                    continue;
+                }
+                if header["op"] == "rpc_cancel" {
+                    if let Some(id) = header["id"].as_u64() {
+                        if let Some(flag) =
+                            rpc_cancels.lock().unwrap_or_else(|e| e.into_inner()).get(&id).cloned()
+                        {
+                            flag.store(true, Ordering::Release);
+                        }
                     }
                     continue;
                 }
@@ -266,24 +309,25 @@ pub fn run(plugin: &'static Plugin) -> Result<(), String> {
                 let method = header["method"].as_str().unwrap_or("").to_string();
                 let params = header["params"].clone();
                 let out = out.clone();
-                // Every call is its own thread: the frame loop keeps reading
-                // while a slow graph op runs (process contract, "Plugin
-                // namespaces").
-                std::thread::spawn(move || {
-                    let result = std::panic::catch_unwind(|| crate::rpc::handle(&method, &params))
-                        .unwrap_or_else(|_| {
-                            Err(crate::rpc::error(-32603, "brocart RPC handler panicked", None))
-                        });
-                    let reply = match result {
-                        Ok(value) => json!({"op": "rpc_result", "id": id, "result": value}),
-                        Err(error) => json!({"op": "rpc_result", "id": id, "error": error}),
+                let cancelled = Arc::new(AtomicBool::new(false));
+                rpc_cancels.lock().unwrap_or_else(|e| e.into_inner()).insert(id, Arc::clone(&cancelled));
+                let rpc_cancels_for_thread = Arc::clone(&rpc_cancels);
+                let rpc_threads = Arc::clone(&rpc_threads);
+                let thread = std::thread::spawn(move || {
+                    let result = match config.rpc {
+                        Some(handler) => std::panic::catch_unwind(|| handler(&method, &params, &cancelled))
+                            .unwrap_or_else(|_| Err(rpc_error(-32603, "plugin RPC handler panicked"))),
+                        None => Err(rpc_error(
+                            -32601,
+                            format!("{}/{} declares no RPC methods", plugin.name, method),
+                        )),
                     };
-                    send(&out, &reply, &[]);
+                    rpc_cancels_for_thread.lock().unwrap_or_else(|e| e.into_inner()).remove(&id);
+                    send_rpc_result(&out, id, result);
                 });
-            }
-            "rpc_cancel" => {
-                // The handler is blocking; the reply is simply discarded by the
-                // host when a call was cancelled. Nothing else to release.
+                let mut threads = rpc_threads.lock().unwrap_or_else(|e| e.into_inner());
+                threads.retain(|thread| !thread.is_finished());
+                threads.push(thread);
             }
             "compute" => {
                 let run = || -> Result<Option<(Json, Outgoing)>, String> {
@@ -294,10 +338,18 @@ pub fn run(plugin: &'static Plugin) -> Result<(), String> {
                     let instance = header.get("instance").and_then(Json::as_u64).unwrap_or(0);
                     let inputs = Inputs::new(ports, params);
                     if header["can_detach"] == true {
-                        if let Some(job) = crate::kinds::detach(kind, &inputs, state.as_deref()) {
+                        if let Some(job) =
+                            config.detach.and_then(|detach| detach(kind, &inputs, state.as_deref()))
+                        {
                             let cancelled = Arc::new(AtomicBool::new(cancel.load(Ordering::Acquire)));
                             let ctx = DetachedContext { out: out.clone(), instance, cancelled };
-                            start_detached(job, ctx, Arc::clone(&detached), &cancel);
+                            start_detached(
+                                job,
+                                ctx,
+                                Arc::clone(&detached),
+                                Arc::clone(&detached_threads),
+                                &cancel,
+                            );
                             return Ok(None);
                         }
                     }
@@ -429,6 +481,23 @@ pub fn run(plugin: &'static Plugin) -> Result<(), String> {
             }
         }
     }
+
+    // Stop and join every worker before releasing plugin state so teardown
+    // (e.g. Brocart's graph shutdown) never races running jobs.
+    for flag in detached.lock().unwrap_or_else(|e| e.into_inner()).values() {
+        flag.store(true, Ordering::Release);
+    }
+    for flag in rpc_cancels.lock().unwrap_or_else(|e| e.into_inner()).values() {
+        flag.store(true, Ordering::Release);
+    }
+    let rpc = std::mem::take(&mut *rpc_threads.lock().unwrap_or_else(|e| e.into_inner()));
+    for thread in rpc {
+        let _ = thread.join();
+    }
+    let detached = std::mem::take(&mut *detached_threads.lock().unwrap_or_else(|e| e.into_inner()));
+    for thread in detached {
+        let _ = thread.join();
+    }
     plugin.release_all();
     let _ = out.lock().map(|mut w| w.flush());
     Ok(())
@@ -438,6 +507,7 @@ fn start_detached(
     job: DetachedJob,
     ctx: DetachedContext,
     active: Arc<Mutex<HashMap<u64, Arc<AtomicBool>>>>,
+    threads: Arc<Mutex<Vec<std::thread::JoinHandle<()>>>>,
     ordinary_cancel: &AtomicBool,
 ) {
     let instance = ctx.instance;
@@ -447,7 +517,7 @@ fn start_detached(
         ctx.cancelled.store(true, Ordering::Release);
     }
     send(&out, &json!({"op": "detached", "instance": instance}), &[]);
-    std::thread::spawn(move || {
+    let thread = std::thread::spawn(move || {
         let cancelled = ctx.cancelled.clone();
         let mut outgoing = Outgoing::new();
         let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| job(ctx)))
@@ -467,4 +537,12 @@ fn start_detached(
         };
         send(&out, &header, &outgoing.payload);
     });
+    let mut threads = threads.lock().unwrap_or_else(|e| e.into_inner());
+    threads.retain(|thread| !thread.is_finished());
+    threads.push(thread);
+}
+
+/// A JSON-RPC error object.
+pub fn rpc_error(code: i64, message: impl Into<String>) -> Json {
+    json!({"code": code, "message": message.into()})
 }
