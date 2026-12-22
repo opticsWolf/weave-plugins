@@ -27,7 +27,7 @@ plugin-common = { path = "crates/plugin-common" }
 # TODO(weave-plugins): switch to a Weave tag once one ships weave-node 2.0.
 # Pinned to Stage 1B dev_okfgraph rev (weave-node 2.0, weave-declaration 2.0
 # stable, weave-plugin 1.3 with [[port_type]] and dirpath_list built-in).
-weave-node = { git = "https://github.com/opticsWolf/Weave", rev = "98ad3058e6d9fe8fab4de3a4e415c6e2199c6d66" }
+weave-node = { git = "https://github.com/opticsWolf/Weave", rev = "3e8574ecdb83818062ed26b3a928e548c0780fc4" }
 
 # CodeRadar 0.19 on crates.io: no default features, so no Python bindings,
 # no CLI/MCP and no `embed` feature; `watcher` gives the graph watcher
