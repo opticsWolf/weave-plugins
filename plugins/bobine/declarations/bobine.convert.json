@@ -1,0 +1,190 @@
+{
+  "format": "weave-declaration-2",
+  "kind": "bobine.convert",
+  "module": "bobine-plugin",
+  "language": "rust",
+  "provider": "process",
+  "meta": {
+    "name": "Document Converter",
+    "class": "Bobine",
+    "subclass": "Convert",
+    "summary": "Convert a document to Markdown and stage its assets beside it.",
+    "description": "Runs bobine's converter on a PDF, Office document (DOCX, PPTX, XLSX), JATS/HTML or text file and writes Markdown plus extracted image and sibling data assets to an output folder. Long conversions run detached with page progress and a live Markdown preview, and the converter uses the shared embroider ONNX Runtime.",
+    "tags": [
+      "bobine",
+      "convert",
+      "document",
+      "pdf",
+      "office",
+      "markdown",
+      "assets"
+    ],
+    "aliases": [
+      "convert",
+      "convert_document",
+      "document_converter",
+      "pdf_to_markdown",
+      "docx_to_markdown",
+      "bobine_convert"
+    ],
+    "title": "Document Converter",
+    "version": 1
+  },
+  "execution": "threaded",
+  "effects": {
+    "reads": [
+      "fs"
+    ],
+    "writes": [
+      "fs"
+    ],
+    "gpu": true,
+    "cost": "expensive"
+  },
+  "capabilities": [
+    "fs",
+    "threads",
+    "gpu"
+  ],
+  "ports": {
+    "inputs": [
+      {
+        "name": "path",
+        "type": "filepath",
+        "required": false,
+        "fallback": "control:path",
+        "shape_hint": "the document file to convert",
+        "description": "Document to convert (PDF, Office, JATS/HTML or text); falls back to the path control when unconnected."
+      },
+      {
+        "name": "output_dir",
+        "type": "dirpath",
+        "required": false,
+        "fallback": "control:output_dir",
+        "shape_hint": "folder for the Markdown and assets",
+        "description": "Folder for the written Markdown and staged assets; falls back to the output_dir control when unconnected."
+      },
+      {
+        "name": "settings",
+        "type": "string",
+        "required": false,
+        "fallback": "control:settings",
+        "shape_hint": "ConverterConfig overrides as a JSON object",
+        "description": "bobine ConverterConfig overrides as a JSON object; falls back to the settings control when unconnected."
+      }
+    ],
+    "outputs": [
+      {
+        "name": "markdown",
+        "type": "string",
+        "description": "The converted Markdown document text."
+      },
+      {
+        "name": "md_path",
+        "type": "filepath",
+        "description": "Path of the written <stem>.md file."
+      },
+      {
+        "name": "assets_dir",
+        "type": "dirpath",
+        "description": "Directory holding the staged image assets."
+      },
+      {
+        "name": "assets",
+        "type": "json",
+        "description": "Staged image assets and sibling data files, as a JSON list of paths."
+      },
+      {
+        "name": "data_files",
+        "type": "json",
+        "description": "Sibling data files (Excel CSV/JSON), as a JSON list of paths."
+      },
+      {
+        "name": "page_count",
+        "type": "int",
+        "description": "Number of pages reported by the converter (0 for non-paged formats)."
+      },
+      {
+        "name": "image_count",
+        "type": "int",
+        "description": "Number of images extracted into the asset store."
+      }
+    ]
+  },
+  "controls": [
+    {
+      "kind": "path",
+      "name": "path",
+      "label": "Document",
+      "description": "Document to convert: PDF, Office (DOCX, PPTX, XLSX), JATS/HTML or plain text.",
+      "role": "BIDIRECTIONAL",
+      "datatype": "filepath",
+      "default": "",
+      "mode": "file"
+    },
+    {
+      "kind": "path",
+      "name": "output_dir",
+      "label": "Output folder",
+      "description": "Folder for the Markdown and staged assets; empty writes <stem>_converted beside the document.",
+      "role": "BIDIRECTIONAL",
+      "datatype": "dirpath",
+      "default": "",
+      "mode": "folder"
+    },
+    {
+      "kind": "text",
+      "name": "settings",
+      "label": "Settings",
+      "description": "bobine ConverterConfig overrides as a JSON object; empty or {} uses all defaults.",
+      "role": "BIDIRECTIONAL",
+      "datatype": "string",
+      "default": "{}",
+      "multiline": true
+    },
+    {
+      "kind": "display",
+      "name": "preview",
+      "label": "Preview",
+      "description": "Live Markdown preview of the converted document.",
+      "role": "DISPLAY",
+      "datatype": "string",
+      "persisted": false,
+      "default": "",
+      "format": "markdown"
+    },
+    {
+      "kind": "progress",
+      "name": "progress",
+      "label": "Progress",
+      "description": "Conversion progress from 0 to 1, with the current page in the status.",
+      "role": "DISPLAY",
+      "datatype": "float",
+      "persisted": false,
+      "default": 0.0
+    }
+  ],
+  "examples": [
+    {
+      "title": "Convert a plain text document beside itself",
+      "facts": {},
+      "inputs": {
+        "path": "notes.md"
+      },
+      "params": {
+        "settings": "{\"routing_mode\":\"never\"}"
+      },
+      "outputs": {
+        "markdown": "# Notes\n\nA small fixture.\n",
+        "assets": [],
+        "data_files": [],
+        "page_count": 0,
+        "image_count": 0
+      },
+      "tolerance": 1e-9
+    }
+  ],
+  "state": {
+    "api": 2
+  }
+}

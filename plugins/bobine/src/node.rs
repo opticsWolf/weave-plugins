@@ -15,7 +15,7 @@ use std::time::Duration;
 
 use bobine::ProgressHooks;
 use weave_node::prelude::*;
-use weave_node::{json, Inputs, Json};
+use weave_node::{json, Inputs, Json, Outputs};
 
 use crate::convert::ConverterPool;
 use plugin_common::service::{DetachedContext, DetachedJob};
@@ -40,67 +40,55 @@ pub fn shared_pool() -> Arc<ConverterPool> {
 
 /// Convert a PDF, Office document, JATS/HTML or text file to Markdown with
 /// bobine, writing the Markdown and staged assets into an output folder.
-#[derive(Default, Node)]
-#[node(
-    kind = "bobine.convert",
-    class = "Bobine",
-    execution = "threaded",
-    capabilities = &["fs", "threads", "gpu"],
-    description = "Convert a document to Markdown with bobine and stage its assets beside it."
-)]
+#[derive(Default)]
 pub struct ConvertNode {
-    #[input(
-        datatype = "filepath",
-        kind = "path",
-        mode = "file",
-        label = "Document",
-        description = "Document to convert (PDF, Office, JATS/HTML or text)."
-    )]
     path: String,
-
-    #[input(
-        datatype = "dirpath",
-        kind = "path",
-        mode = "folder",
-        label = "Output folder",
-        description = "Folder for the Markdown and assets (empty: <document>_converted beside the document)."
-    )]
     output_dir: String,
-
-    #[input(
-        multiline = true,
-        default = "{}",
-        label = "Settings",
-        description = "bobine ConverterConfig overrides as a JSON object."
-    )]
     settings: String,
-
-    #[display(format = "markdown", label = "Preview")]
     preview: String,
-
-    #[progress(label = "Progress")]
     progress: f32,
-
-    #[output(description = "The converted Markdown text.")]
     markdown: String,
-
-    #[output(datatype = "filepath", description = "Path of the written <stem>.md file.")]
     md_path: String,
-
-    #[output(datatype = "dirpath", description = "Directory holding the staged image assets.")]
     assets_dir: String,
-
-    #[output(description = "Staged image asset files and sibling data files, as a JSON list of paths.")]
     assets: Json,
-
-    #[output(description = "Sibling data files (Excel CSV/JSON), as a JSON list of paths.")]
     data_files: Json,
-
-    #[output(description = "Number of pages reported by the converter (0 for non-paged formats).")]
     page_count: i64,
-
-    #[output(description = "Number of images extracted into the asset store.")]
     image_count: i64,
+}
+
+impl Node for ConvertNode {
+    const KIND: &'static str = "bobine.convert";
+    const STATE_API: u32 = 2;
+
+    fn declaration() -> Json {
+        let mut decl: Json = serde_json::from_str(include_str!("../declarations/bobine.convert.json"))
+            .expect("bobine.convert declaration is valid JSON");
+        decl["module"] = json!(env!("CARGO_PKG_NAME"));
+        weave_node::finalize_declaration(decl)
+    }
+
+    fn read(inputs: &Inputs) -> Result<Self, String> {
+        Ok(ConvertNode {
+            path: inputs.bidirectional("path", json!(""))?,
+            output_dir: inputs.bidirectional("output_dir", json!(""))?,
+            settings: inputs.bidirectional("settings", json!("{}"))?,
+            ..Default::default()
+        })
+    }
+
+    fn write(self, outputs: &mut Outputs) {
+        outputs.set("markdown", self.markdown);
+        outputs.set("md_path", self.md_path);
+        outputs.set("assets_dir", self.assets_dir);
+        outputs.set("assets", self.assets);
+        outputs.set("data_files", self.data_files);
+        outputs.set("page_count", self.page_count);
+        outputs.set("image_count", self.image_count);
+    }
+
+    fn migrate(from_api: u32, state: &str) -> Result<String, String> {
+        weave_node::no_migration(Self::KIND, Self::STATE_API, from_api, state)
+    }
 }
 
 impl Compute for ConvertNode {
@@ -265,16 +253,69 @@ mod tests {
         let decl = ConvertNode::declaration();
         assert_eq!(decl["format"], "weave-declaration-2");
         assert_eq!(decl["kind"], "bobine.convert");
+        assert_eq!(decl["module"], "bobine-plugin");
+        assert_eq!(decl["provider"], "process");
         assert_eq!(decl["execution"], "threaded");
         assert_eq!(decl["capabilities"], json!(["fs", "threads", "gpu"]));
         assert_eq!(decl["state"]["api"], 2);
+        assert!(
+            decl["state"]["signature"].as_str().unwrap_or_default().starts_with("sha256:"),
+            "state signature: {}",
+            decl["state"]
+        );
+        assert!(
+            decl["meta"]["summary"].as_str().is_some_and(|s| !s.is_empty()),
+            "meta.summary: {}",
+            decl["meta"]
+        );
+        assert!(
+            decl["meta"]["description"].as_str().is_some_and(|s| !s.is_empty()),
+            "meta.description: {}",
+            decl["meta"]
+        );
+        assert!(
+            decl["meta"]["aliases"].as_array().is_some_and(|aliases| !aliases.is_empty()),
+            "meta.aliases: {}",
+            decl["meta"]
+        );
+        assert_eq!(decl["effects"]["reads"], json!(["fs"]));
+        assert_eq!(decl["effects"]["writes"], json!(["fs"]));
+        assert_eq!(decl["effects"]["gpu"], true);
+        assert_eq!(decl["effects"]["cost"], "expensive");
+        // Default-valued fields are left to the reader.
+        assert!(decl.get("resident").is_none(), "resident: {decl}");
+        assert!(decl.get("structure").is_none(), "structure: {decl}");
+        for (key, default) in
+            [("destructive", json!(false)), ("net", json!(false)), ("deterministic", json!(true))]
+        {
+            assert_ne!(
+                decl["effects"].get(key),
+                Some(&default),
+                "effects.{key} equals its default: {}",
+                decl["effects"]
+            );
+        }
+        assert!(
+            decl["examples"].as_array().is_some_and(|examples| !examples.is_empty()),
+            "examples: {}",
+            decl["examples"]
+        );
 
         let inputs = decl["ports"]["inputs"].as_array().unwrap();
         let input_names: Vec<&str> = inputs.iter().filter_map(|p| p["name"].as_str()).collect();
         assert_eq!(input_names, ["path", "output_dir", "settings"]);
         assert_eq!(inputs[0]["type"], "filepath");
+        assert_eq!(inputs[0]["required"], false);
+        assert_eq!(inputs[0]["fallback"], "control:path");
         assert_eq!(inputs[1]["type"], "dirpath");
+        assert_eq!(inputs[1]["required"], false);
+        assert_eq!(inputs[1]["fallback"], "control:output_dir");
         assert_eq!(inputs[2]["type"], "string");
+        assert_eq!(inputs[2]["required"], false);
+        assert_eq!(inputs[2]["fallback"], "control:settings");
+        for port in inputs {
+            assert!(!port["description"].as_str().unwrap_or_default().is_empty(), "{port}");
+        }
 
         let outputs = decl["ports"]["outputs"].as_array().unwrap();
         let output_names: Vec<&str> = outputs.iter().filter_map(|p| p["name"].as_str()).collect();
@@ -284,6 +325,10 @@ mod tests {
         );
         assert_eq!(outputs[1]["type"], "filepath");
         assert_eq!(outputs[2]["type"], "dirpath");
+        for port in outputs {
+            assert!(!port["description"].as_str().unwrap_or_default().is_empty(), "{port}");
+            assert_ne!(port.get("streams"), Some(&json!(false)), "{port}");
+        }
 
         let controls = decl["controls"].as_array().unwrap();
         let by_name = |name: &str| {
@@ -296,6 +341,10 @@ mod tests {
         assert_eq!(by_name("preview")["kind"], "display");
         assert_eq!(by_name("preview")["format"], "markdown");
         assert_eq!(by_name("progress")["kind"], "progress");
+        for control in controls {
+            assert!(!control["description"].as_str().unwrap_or_default().is_empty(), "{control}");
+            assert_ne!(control.get("persisted"), Some(&json!(true)), "{control}");
+        }
     }
 
     #[test]
