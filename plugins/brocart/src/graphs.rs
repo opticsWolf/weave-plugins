@@ -21,6 +21,7 @@ use okfgraph::client::blocking::{self, OpHttpClient};
 use okfgraph::meta::ops::OpClient;
 use okfgraph::server::{ServeOptions, ServerMode};
 use okfgraph::settings::Settings;
+use okfgraph::store::Store;
 use serde_json::{json, Map, Value};
 
 use crate::embedding;
@@ -380,6 +381,9 @@ impl GraphManager {
         let thread = std::thread::Builder::new()
             .name(format!("brocart-graph-{}", short_name(key)))
             .spawn(move || {
+                if settings.extension_dir.is_none() {
+                    install_extensions_once();
+                }
                 let result = okfgraph::server::serve_with(&settings, &serve_options)
                     .map(|_| ())
                     .map_err(|err| format!("{}: {}", err.code, err.message));
@@ -781,6 +785,37 @@ fn join_briefly(threads: Vec<JoinHandle<()>>) {
             let _ = thread.join();
         }
     }
+}
+
+/// Install Ladybug's extensions into the user's shared cache, one process at a
+/// time and once per process.
+///
+/// Ladybug's installer races on a cold cache: Windows refuses to replace an
+/// extension that another process has loaded, and the loser fails its op with
+/// "not within the allowed list of files to be removed". OKFgraph serializes
+/// installs within one process only, so the file lock covers the others.
+///
+/// Failures are left to the graph itself, which reports them in context; the
+/// next graph tries again.
+fn install_extensions_once() {
+    static INSTALLED: Mutex<bool> = Mutex::new(false);
+    let mut installed = INSTALLED.lock().unwrap_or_else(|err| err.into_inner());
+    if *installed {
+        return;
+    }
+    // Beside the cache it guards; Ladybug resolves `~` from the same variable.
+    let home = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" });
+    let _lock = home.and_then(|home| {
+        let dir = Path::new(&home).join(".lbdb");
+        std::fs::create_dir_all(&dir).ok()?;
+        let file = std::fs::File::create(dir.join("brocart-extensions.lock")).ok()?;
+        // Released when the file closes, also if the process dies.
+        file.lock().ok()?;
+        Some(file)
+    });
+    let scratch = Settings { db_path: ":memory:".to_string(), ..Settings::default() };
+    // Reading the index list loads both extensions, installing missing ones.
+    *installed = Store::open_or_create(&scratch).is_ok_and(|store| store.index_inventory().is_ok());
 }
 
 /// `path` made absolute and canonical, without Windows' `\\?\` prefix.

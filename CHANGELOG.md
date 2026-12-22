@@ -23,6 +23,9 @@ described in `RELEASING.md`.
 - Keeps one key per graph when its path runs through a symlink or a Windows
   short name. A graph created through such a path could not be closed or
   found again by the same path.
+- Installs Ladybug's extensions one process at a time. On a new Windows
+  machine, several Brocart processes starting together could fail with "not
+  within the allowed list of files to be removed".
 - Windows CI and release builds fetch the prebuilt Ladybug engine directly;
   its own downloader fails on the current runner image.
 
