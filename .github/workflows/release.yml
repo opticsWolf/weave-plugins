@@ -162,10 +162,16 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: . -> target
+      - name: OpenSSL for lbug (brocart)
+        id: openssl
+        if: ${{ needs.prepare.outputs.plugin == 'brocart' }}
+        uses: ./.github/actions/brocart-openssl
       - name: cargo build --release
         run: cargo build --release -p "$PACKAGE"
       - name: Stage plugin set
         shell: bash
+        env:
+          OPENSSL_LICENSE: ${{ steps.openssl.outputs.license }}
         run: |
           set -euo pipefail
           stage="dist/${TAG}-${{ matrix.platform }}"
@@ -183,6 +189,9 @@ jobs:
           fi
           cp LICENSE "$stage/LICENSE"
           cp LICENSES/AGPL-3.0-only.txt "$stage/LICENSES/AGPL-3.0-only.txt"
+          if [ -n "$OPENSSL_LICENSE" ]; then
+            cp "$OPENSSL_LICENSE" "$stage/LICENSES/openssl-LICENSE.txt"
+          fi
 
           if [ "$PLUGIN" = "embroider" ]; then
             ort_asset="${{ matrix.ort_asset }}"
@@ -381,6 +390,53 @@ jobs:
             trap - EXIT
             echo "embroider smoke test passed"
           elif [ "$PLUGIN" = "brocart" ]; then
+            # The binary must not need an OpenSSL the user does not have, and
+            # on Unix it must export lbug's symbols to its extensions.
+            case "$platform" in
+              windows-x86_64)
+                # Read the import table: static OpenSSL embeds its DLL names too.
+                "$py" -c '
+          import struct, sys
+          data = open(sys.argv[1], "rb").read()
+          u16 = lambda at: struct.unpack_from("<H", data, at)[0]
+          u32 = lambda at: struct.unpack_from("<I", data, at)[0]
+          pe = u32(0x3C)
+          opt = pe + 24
+          assert data[pe:pe + 4] == b"PE" + bytes(2) and u16(opt) == 0x20B, "not a PE32+ file"
+          table = opt + u16(pe + 20)
+          sections = [table + 40 * i for i in range(u16(pe + 6))]
+          def offset(rva):
+              for s in sections:
+                  if u32(s + 12) <= rva < u32(s + 12) + u32(s + 16):
+                      return rva - u32(s + 12) + u32(s + 20)
+              raise ValueError(f"unmapped RVA {rva:#x}")
+          at, dlls = offset(u32(opt + 120)), []
+          while u32(at + 12):
+              name = offset(u32(at + 12))
+              dlls.append(data[name:data.index(0, name)].decode().lower())
+              at += 20
+          print("imports:", *dlls)
+          assert dlls, "no imports found"
+          bad = [dll for dll in dlls if dll.startswith(("libssl", "libcrypto"))]
+          assert not bad, f"brocart needs DLLs the archive does not ship: {bad}"
+          ' "$bin"
+                ;;
+              macos-aarch64)
+                otool -L "$bin"
+                if otool -L "$bin" | tail -n +2 | grep -E 'openssl|libssl|libcrypto|/opt/homebrew'; then
+                  echo "brocart links a library outside the archive" >&2; exit 1
+                fi
+                nm -gU "$bin" > "$smoke/symbols"
+                ;;
+              linux-x86_64)
+                nm -D --defined-only "$bin" > "$smoke/symbols"
+                ;;
+            esac
+            if [ "$platform" != "windows-x86_64" ]; then
+              grep -q '_ZTIN4lbug7catalog12IndexAuxInfoE' "$smoke/symbols" || {
+                echo "brocart does not export lbug's symbols; its vector extension cannot load" >&2; exit 1
+              }
+            fi
             # Brocart links no ONNX Runtime: it starts standalone without
             # embroider and answers /health; opening a graph would find or
             # start embroider through the shared discovery file.

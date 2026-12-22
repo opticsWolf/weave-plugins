@@ -57,7 +57,7 @@ the tag scheme, archives and catalog entries.
 
 ```text
 Cargo.toml                 workspace, shared dependencies
-.cargo/config.toml         NOMINMAX for lbug's C++ shim on Windows
+.cargo/config.toml         NOMINMAX for lbug's C++ shim on Windows, prebuilt lbug core pin
 crates/plugin-common/      admin/http guards, discovery, ORT lookup and service loop shared by the binaries
 plugins/craie/             craie crate + weave-plugin.toml
 plugins/embroider/         embroider-plugin crate + weave-plugin.toml

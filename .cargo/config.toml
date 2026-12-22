@@ -4,3 +4,8 @@
 # `cargo check --workspace` and `cargo test` working on a plain checkout.
 [env]
 CXXFLAGS = { value = "-DNOMINMAX", force = false }
+# Pin the prebuilt Ladybug core to the `lbug` crate in Cargo.lock. Without it
+# lbug's build script downloads the "latest" release, so a fresh build links a
+# newer engine than the crate and writes a newer, one-way storage version.
+# plugins/brocart/tests/lbug_link.rs keeps the two in step.
+LBUG_VERSION = { value = "0.23.1", force = false }

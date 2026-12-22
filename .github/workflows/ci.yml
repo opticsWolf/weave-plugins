@@ -62,6 +62,7 @@ jobs:
               - 'plugins/bobine/**'
             brocart:
               - 'plugins/brocart/**'
+              - '.github/actions/brocart-openssl/**'
 
   fmt:
     name: fmt
@@ -184,6 +185,8 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: . -> target
+      - name: OpenSSL for lbug
+        uses: ./.github/actions/brocart-openssl
       - name: clippy
         run: cargo clippy -p brocart-plugin --all-targets -- -D warnings
       - name: test

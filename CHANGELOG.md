@@ -3,6 +3,20 @@
 Release notes for the weave-plugins set. Versions follow the per-plugin tags
 described in `RELEASING.md`.
 
+## Unreleased
+
+### Brocart
+
+- Exports the graph engine's symbols from the `brocart` binary, so Ladybug's
+  `vector` and `fts` extensions load on Linux and macOS. Before this every
+  graph open failed there with an undefined-symbol error.
+- Pins the prebuilt Ladybug engine to the `lbug` crate version (0.23.1)
+  instead of downloading the latest release. Earlier builds could link engine
+  0.24.0, which upgrades a graph to storage version 55; the pinned engine
+  cannot open such a graph.
+- CI and release builds provide OpenSSL on Windows and macOS and link it
+  statically there.
+
 ## 2026-12-22 — M8 release
 
 Version pairing: Weave 0.3.0, OKFgraph 0.21.3, `weave-plugin 1.3`, with

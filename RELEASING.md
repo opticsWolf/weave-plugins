@@ -89,7 +89,9 @@ the distribution's symlink chain: embroider's lookup finds the Linux
 Runtime of its own: it requires `opticswolf/embroider` and loads the library
 from embroider's install directory (`ORT_DYLIB_PATH`). The brocart archive also
 ships no ONNX Runtime of its own: it requires `opticswolf/embroider >=0.2, <0.3`
-and reaches text, image and rerank lanes over embroider's HTTP wire.
+and reaches text, image and rerank lanes over embroider's HTTP wire. Its graph
+engine links OpenSSL 3: statically on Windows and macOS (the licence ships as
+`LICENSES/openssl-LICENSE.txt`), and as the system `libssl.so.3` on Linux.
 
 Compute a lowercase 64-character hex SHA-256 of each archive and publish both
 the archive and its digest as GitHub release assets on the tag:

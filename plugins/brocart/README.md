@@ -113,6 +113,15 @@ parameters are the OKFgraph op's own.
 
 ## Building and testing
 
+Ladybug (`lbug`, the graph engine) links OpenSSL 3. On Linux install
+`libssl-dev`; on macOS `brew install openssl@3`; on Windows install it with
+vcpkg and set `OPENSSL_DIR` to the triplet directory (for example
+`C:\vcpkg\installed\x64-windows-static-md-release`). Release archives link it
+statically on Windows and macOS and use the system `libssl.so.3` on Linux.
+`build.rs` exports the engine's symbols for its runtime-loaded extensions, and
+`.cargo/config.toml` pins the prebuilt engine (`LBUG_VERSION`) to the `lbug`
+crate; change both together.
+
 ```sh
 cargo build -p brocart-plugin
 cargo test -p brocart-plugin

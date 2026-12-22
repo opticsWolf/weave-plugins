@@ -1,0 +1,60 @@
+# Ladybug (`lbug`), Brocart's graph engine, links libssl and libcrypto. The
+# hosted Windows runners have no import library on the link path, and Homebrew's
+# macOS dylibs carry absolute /opt/homebrew install names that do not exist on
+# a user's machine. Both platforms therefore link OpenSSL statically, so the
+# release archive needs no extra libraries. Linux uses the system libssl.so.3.
+#
+# `license` is the path of OpenSSL's licence text when it was linked
+# statically, and empty otherwise.
+
+name: brocart-openssl
+description: Provide the OpenSSL libraries lbug links on Windows and macOS
+
+outputs:
+  license:
+    description: OpenSSL licence file to ship with a statically linked binary
+    value: ${{ steps.windows.outputs.license || steps.macos.outputs.license }}
+
+runs:
+  using: composite
+  steps:
+    - name: Cache vcpkg OpenSSL build
+      if: runner.os == 'Windows'
+      uses: actions/cache@v4
+      with:
+        path: ~/AppData/Local/vcpkg/archives
+        key: vcpkg-openssl-x64-windows-static-md-release-${{ github.run_id }}
+        restore-keys: vcpkg-openssl-x64-windows-static-md-release-
+    - name: Static OpenSSL (Windows)
+      id: windows
+      if: runner.os == 'Windows'
+      shell: bash
+      run: |
+        set -euo pipefail
+        # static-md: static OpenSSL, dynamic CRT, like Rust and lbug's archive.
+        triplet=x64-windows-static-md-release
+        root="$(cygpath -u "$VCPKG_INSTALLATION_ROOT")"
+        "$root/vcpkg.exe" install --classic "openssl:$triplet"
+        prefix="$root/installed/$triplet"
+        test -f "$prefix/lib/libssl.lib"
+        test -f "$prefix/lib/libcrypto.lib"
+        echo "OPENSSL_DIR=$(cygpath -w "$prefix")" >> "$GITHUB_ENV"
+        echo "license=$prefix/share/openssl/copyright" >> "$GITHUB_OUTPUT"
+    - name: Static OpenSSL (macOS)
+      id: macos
+      if: runner.os == 'macOS'
+      shell: bash
+      run: |
+        set -euo pipefail
+        brew list openssl@3 >/dev/null 2>&1 || brew install openssl@3
+        prefix="$(brew --prefix openssl@3)"
+        # A directory holding only the archives: ld prefers a dylib in the same
+        # directory, and lbug's build script searches just this one.
+        static="$RUNNER_TEMP/openssl-static"
+        mkdir -p "$static/lib"
+        cp "$prefix/lib/libssl.a" "$prefix/lib/libcrypto.a" "$static/lib/"
+        echo "OPENSSL_DIR=$static" >> "$GITHUB_ENV"
+        # Ladybug's std::format use needs the macOS 13.3 libc++ runtime.
+        echo "MACOSX_DEPLOYMENT_TARGET=13.3" >> "$GITHUB_ENV"
+        echo "license=$prefix/LICENSE.txt" >> "$GITHUB_OUTPUT"
+        test -f "$prefix/LICENSE.txt"
