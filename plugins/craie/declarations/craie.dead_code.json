@@ -85,7 +85,7 @@
     {
       "kind": "bool",
       "name": "include_test_reachable",
-      "label": "Count tests",
+      "label": "Include test-only",
       "description": "Treat code reached only from tests as dead.",
       "role": "INTERNAL",
       "datatype": "bool",
@@ -109,7 +109,7 @@
       "label": "Status",
       "description": "What the last compute returned.",
       "role": "DISPLAY",
-      "datatype": "str",
+      "datatype": "string",
       "persisted": false,
       "default": "—"
     }

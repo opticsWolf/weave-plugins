@@ -74,7 +74,8 @@ deny = [
   # depending on the `embroider` crate (with its `runtime` feature). In the
   # graph cargo-deny sees, the direct parents of `embroider` are
   # `embroider-plugin`, `bobine` (which `bobine-plugin` links) and `okfgraph`
-  # (whose `client` feature uses only `registry`, no runtime, via coderadar);
+  # (via `core_indexer`'s `client-blocking` -> `client` -> `meta`,
+  # which uses only `registry`, no runtime);
   # `bobine-plugin` itself has no direct `embroider` dependency. Any other
   # parent, including a direct dependency from craie, is banned.
   { crate = "embroider", wrappers = ["embroider-plugin", "bobine", "okfgraph"], reason = "only embroider-plugin may link the embroider crate; bobine links it through bobine-plugin and okfgraph uses registry only, D11" },

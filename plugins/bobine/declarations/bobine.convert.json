@@ -166,7 +166,7 @@
   ],
   "examples": [
     {
-      "title": "Convert a plain text document beside itself",
+      "title": "Convert a plain text document into <stem>_converted/<stem>.md",
       "facts": {},
       "inputs": {
         "path": "notes.md"

@@ -87,6 +87,17 @@ fn value_schema(value: &Json) -> Result<Json, String> {
     })
 }
 
+fn param_enum(method_name: &str, field: &str) -> Option<&'static [&'static str]> {
+    match (method_name, field) {
+        ("craie.search", "mode") => Some(&["keyword", "semantic", "hybrid"]),
+        ("craie.explore", "direction") => Some(&["both", "upstream", "downstream"]),
+        ("craie.traverse", "direction") => Some(&["both", "upstream", "downstream", "in", "out"]),
+        ("craie.smells", "strictness") => Some(&["normal", "strict", "loose"]),
+        ("craie.cycles", "level") => Some(&["file", "function", "type"]),
+        _ => None,
+    }
+}
+
 /// The parameter schema of one method.
 pub fn params_schema(method: &Method) -> Result<Json, String> {
     let mut properties = Map::new();
@@ -113,6 +124,9 @@ pub fn params_schema(method: &Method) -> Result<Json, String> {
         };
         if let Json::Object(object) = &mut schema {
             object.insert("default".into(), default);
+            if let Some(allowed) = param_enum(method.name, &field) {
+                object.insert("enum".into(), json!(allowed));
+            }
         }
         properties.insert(field, schema);
     }
@@ -130,16 +144,30 @@ pub fn params_schema(method: &Method) -> Result<Json, String> {
     Ok(json!({"type": "object", "properties": properties, "required": required}))
 }
 
-fn result_schema(shape: Shape) -> Json {
-    match shape {
-        Shape::Row => json!({
-            "description": "One CodeRadar row or report, exactly as the CodeRadar CLI prints it (stamped with schema_version where CodeRadar stamps it).",
+fn result_schema(method: &Method) -> Json {
+    match method.name {
+        "craie.ping" => json!({
+            "type": "object",
+            "description": "Craie liveness response: {\"pong\": true, \"engine\": \"craie\", \"version\": \"...\"}.",
         }),
-        Shape::Rows => json!({
-            "type": "array",
-            "description": "CodeRadar rows, exactly as the CodeRadar CLI prints them.",
-            "items": {},
+        "craie.methods" => json!({
+            "type": "object",
+            "description": "This craie-rpc-1 contract document (methods, schemas, transports, and error codes).",
         }),
+        "craie.projects" => json!({
+            "type": "object",
+            "description": "Registry status: idle_ms, projects (root, loaded, loading, users, idle_ms, embedding_endpoint, watching), loads, and evictions.",
+        }),
+        _ => match method.shape {
+            Shape::Row => json!({
+                "description": "One CodeRadar row or report, exactly as the CodeRadar CLI prints it (stamped with schema_version where CodeRadar stamps it).",
+            }),
+            Shape::Rows => json!({
+                "type": "array",
+                "description": "CodeRadar rows, exactly as the CodeRadar CLI prints them.",
+                "items": {},
+            }),
+        },
     }
 }
 
@@ -153,7 +181,7 @@ pub fn try_generate() -> Result<Json, String> {
             "access": method.access.as_str(),
             "summary": method.summary,
             "params": params_schema(method)?,
-            "result": result_schema(method.shape),
+            "result": result_schema(method),
         }));
     }
     Ok(json!({
@@ -163,7 +191,7 @@ pub fn try_generate() -> Result<Json, String> {
         "namespace": "craie",
         "coderadar": "0.19",
         "transports": {
-            "weave-node": "craie --weave-node: weave-node 2.0 service child; {\"op\":\"rpc\"} / {\"op\":\"rpc_cancel\"} frames, replies {\"op\":\"rpc_result\"}.",
+            "weave-node": "craie --weave-node: weave-node 2.0 service child; {\"op\":\"rpc\"} / {\"op\":\"rpc_cancel\"} frames, replies {\"op\":\"rpc_result\"}. service_rpc drops progress frames (weave-node 2.0 has no RPC progress frame); detached craie.project reindex node computes emit progress frames.",
             "serve": "craie serve --root <repo>: JSON-RPC 2.0, one JSON object per line on stdin/stdout; cancel with the $/cancelRequest notification {\"id\": k}; long calls send craie.progress notifications {\"id\", \"done\", \"message\"}.",
         },
         "access": {

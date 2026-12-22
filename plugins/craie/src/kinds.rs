@@ -150,7 +150,11 @@ impl Prepared {
     fn call(&self, ctx: &mut Ctx) -> Result<Json, String> {
         rpc::dispatch(registry::global(), self.method, &self.rpc_params(), None, ctx).map_err(|err| {
             let message = err["message"].as_str().unwrap_or("craie call failed");
-            format!("{}: {message}", self.method)
+            if message.starts_with(self.method) {
+                message.to_string()
+            } else {
+                format!("{}: {message}", self.method)
+            }
         })
     }
 }

@@ -45,8 +45,6 @@ pub struct ConvertNode {
     path: String,
     output_dir: String,
     settings: String,
-    preview: String,
-    progress: f32,
     markdown: String,
     md_path: String,
     assets_dir: String,
@@ -142,10 +140,8 @@ impl Compute for ConvertNode {
         self.data_files = json!(data_files);
         self.page_count = document.page_count as i64;
         self.image_count = document.image_count as i64;
-        self.preview = self.markdown.clone();
-        self.progress = 1.0;
         ctx.progress_labeled(1.0, "converted");
-        ctx.display("preview", self.preview.clone());
+        ctx.display("preview", self.markdown.clone());
         Ok(())
     }
 }

@@ -139,25 +139,34 @@ pub struct FileParams {
     pub file: String,
 }
 
+/// Validate `craie.search`'s `mode` token.
+pub fn validate_search_mode(mode: &str) -> Result<&str, String> {
+    match mode.trim() {
+        "" | "keyword" => Ok("keyword"),
+        "semantic" => Ok("semantic"),
+        "hybrid" => Ok("hybrid"),
+        other => Err(format!("InvalidRequest: mode is keyword, semantic or hybrid, not {other:?}")),
+    }
+}
+
 /// Run `craie.search` on a project.
 pub fn search(project: &Project, params: CraieSearchParams) -> Result<Json, String> {
     let CraieSearchParams { search, mode } = params;
-    match mode.trim() {
-        "" | "keyword" => project.search(search).map(encode),
+    match validate_search_mode(&mode)? {
+        "keyword" => project.search(search).map(encode),
         "semantic" => project
             .search_similar(SearchSimilarParams {
                 query: EmbeddingQuery::Text(search.query),
                 top_k: search.top_k,
             })
             .map(encode),
-        "hybrid" => project
+        _ => project
             .search_hybrid(SearchHybridParams {
                 query: EmbeddingQuery::Text(search.query.clone()),
                 top_k: search.top_k,
                 query_text: search.query,
             })
             .map(encode),
-        other => Err(format!("InvalidRequest: mode is keyword, semantic or hybrid, not {other:?}")),
     }
 }
 
@@ -202,7 +211,7 @@ static METHODS: LazyLock<Vec<Method>> = LazyLock::new(|| {
         // ── Find symbols and code ────────────────────────────────────────
         Method {
             name: "craie.search",
-            api: "coderadar::api::Project::search",
+            api: "coderadar::api::Project::search (mode semantic -> search_similar, hybrid -> search_hybrid)",
             access: Access::Read,
             shape: Shape::Rows,
             summary:
@@ -803,8 +812,12 @@ mod tests {
 
     #[test]
     fn search_mode_is_validated() {
-        let params: CraieSearchParams = decode(json!({"query": "x", "mode": "fuzzy"})).unwrap();
-        assert_eq!(params.mode, "fuzzy");
+        assert_eq!(validate_search_mode("").unwrap(), "keyword");
+        assert_eq!(validate_search_mode("keyword").unwrap(), "keyword");
+        assert_eq!(validate_search_mode("semantic").unwrap(), "semantic");
+        assert_eq!(validate_search_mode("hybrid").unwrap(), "hybrid");
+        let err = validate_search_mode("fuzzy").unwrap_err();
+        assert!(err.starts_with("InvalidRequest:"), "{err}");
         let defaults: CraieSearchParams = decode(json!({"query": "x"})).unwrap();
         assert_eq!(defaults.mode, "keyword");
         assert_eq!(defaults.search.top_k, 10);

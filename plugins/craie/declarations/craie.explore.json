@@ -134,7 +134,7 @@
       "label": "Status",
       "description": "What the last compute returned.",
       "role": "DISPLAY",
-      "datatype": "str",
+      "datatype": "string",
       "persisted": false,
       "default": "—"
     }

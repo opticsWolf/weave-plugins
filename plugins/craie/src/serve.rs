@@ -119,6 +119,7 @@ pub fn serve_on(registry: &'static Registry, root: PathBuf, input: impl BufRead,
             (_, None) => {} // other notifications are ignored
             (_, Some(id)) => {
                 let cancel = Arc::new(AtomicBool::new(false));
+                let thread_cancel = Arc::clone(&cancel);
                 calls.lock().unwrap_or_else(|e| e.into_inner()).insert(id_key(&id), Arc::clone(&cancel));
                 let out = out.clone();
                 let calls = Arc::clone(&calls);
@@ -129,7 +130,12 @@ pub fn serve_on(registry: &'static Registry, root: PathBuf, input: impl BufRead,
                         rpc::dispatch(registry, &method, &params, Some(&root), &mut host)
                     }))
                     .unwrap_or_else(|_| Err(rpc::error(rpc::INTERNAL_ERROR, format!("{method} panicked"))));
-                    calls.lock().unwrap_or_else(|e| e.into_inner()).remove(&id_key(&id));
+                    let mut active = calls.lock().unwrap_or_else(|e| e.into_inner());
+                    let key = id_key(&id);
+                    if active.get(&key).is_some_and(|existing| Arc::ptr_eq(existing, &thread_cancel)) {
+                        active.remove(&key);
+                    }
+                    drop(active);
                     reply(&out, &id, result);
                 });
                 threads.retain(|thread| !thread.is_finished());
