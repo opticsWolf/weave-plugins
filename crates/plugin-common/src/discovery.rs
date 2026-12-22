@@ -20,7 +20,7 @@
 //! exists so tests and portable installs can isolate state.
 
 use std::io::{Read, Write};
-use std::net::{TcpStream, ToSocketAddrs};
+use std::net::TcpStream;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -406,7 +406,7 @@ fn health_answers(url: &str) -> bool {
     if authority.is_empty() {
         return false;
     }
-    let Ok(addrs) = authority.to_socket_addrs() else {
+    let Ok(addrs) = crate::http::resolve_authority(authority, HEALTH_TIMEOUT) else {
         return false;
     };
     let Some(addr) = addrs.into_iter().next() else {

@@ -5,7 +5,7 @@
 //! admin and model wires without adding another HTTP stack to the plugin.
 
 use std::io::{Read, Write};
-use std::net::{TcpStream, ToSocketAddrs};
+use std::net::TcpStream;
 use std::time::Duration;
 
 use serde_json::Value;
@@ -41,7 +41,7 @@ impl Response {
 /// Send one request and read the whole answer.
 pub fn request(url: &str, method: &str, body: Option<&Value>, timeout: Duration) -> Result<Response, String> {
     let (authority, path) = split_http_url(url)?;
-    let addrs = authority.to_socket_addrs().map_err(|err| format!("cannot resolve {authority}: {err}"))?;
+    let addrs = plugin_common::http::resolve_authority(&authority, timeout)?;
     let mut last = None;
     let mut stream = None;
     for addr in addrs {

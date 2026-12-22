@@ -14,6 +14,7 @@ use std::io::{self, BufReader, BufWriter, Read, Write};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use serde_json::{json, Value as Json};
 use weave_node::wire::{self, Outgoing};
@@ -27,8 +28,8 @@ fn send(out: &Out, header: &Json, payload: &[u8]) -> bool {
     wire::write_frame(&mut *w, header, payload).is_ok()
 }
 
-/// Standard output for frames, with descriptor 1 turned to standard error on
-/// Unix so a stray `println!` cannot corrupt a frame.
+/// Standard output for frames, with stdout turned to standard error on Unix
+/// and Windows so a stray `println!` or C `printf` cannot corrupt a frame.
 fn protocol_out() -> Box<dyn Write + Send> {
     #[cfg(unix)]
     unsafe {
@@ -36,6 +37,40 @@ fn protocol_out() -> Box<dyn Write + Send> {
         let fd = libc::dup(1);
         if fd >= 0 && libc::dup2(2, 1) >= 0 {
             return Box::new(BufWriter::new(std::fs::File::from_raw_fd(fd)));
+        }
+    }
+    #[cfg(windows)]
+    unsafe {
+        use std::os::windows::io::FromRawHandle;
+        use windows_sys::Win32::Foundation::{DuplicateHandle, DUPLICATE_SAME_ACCESS, INVALID_HANDLE_VALUE};
+        use windows_sys::Win32::System::Threading::GetCurrentProcess;
+
+        extern "C" {
+            fn _dup2(fd1: i32, fd2: i32) -> i32;
+        }
+        extern "system" {
+            fn GetStdHandle(n_std_handle: u32) -> isize;
+            fn SetStdHandle(n_std_handle: u32, h_handle: isize) -> i32;
+        }
+        const STD_OUTPUT_HANDLE: u32 = -11i32 as u32;
+        const STD_ERROR_HANDLE: u32 = -12i32 as u32;
+
+        let raw_out = GetStdHandle(STD_OUTPUT_HANDLE);
+        let raw_err = GetStdHandle(STD_ERROR_HANDLE);
+        if raw_out != 0 && raw_out != INVALID_HANDLE_VALUE && raw_err != 0 && raw_err != INVALID_HANDLE_VALUE
+        {
+            let mut proto_handle: isize = 0;
+            let proc = GetCurrentProcess();
+            // Duplicate without inheritance so spawned children never hold the protocol pipe.
+            let ok = DuplicateHandle(proc, raw_out, proc, &mut proto_handle, 0, 0, DUPLICATE_SAME_ACCESS);
+            if ok != 0 && proto_handle != 0 && proto_handle != INVALID_HANDLE_VALUE {
+                // Redirect CRT fd 1 (C stdout) and Win32 STD_OUTPUT_HANDLE (Rust println!).
+                let _ = _dup2(2, 1);
+                SetStdHandle(STD_OUTPUT_HANDLE, raw_err);
+                return Box::new(BufWriter::new(std::fs::File::from_raw_handle(
+                    proto_handle as std::os::windows::io::RawHandle,
+                )));
+            }
         }
     }
     Box::new(BufWriter::new(io::stdout()))
@@ -483,24 +518,49 @@ pub fn run(plugin: &'static Plugin, config: ServiceConfig) -> Result<(), String>
     }
 
     // Stop and join every worker before releasing plugin state so teardown
-    // (e.g. Brocart's graph shutdown) never races running jobs.
+    // (e.g. Brocart's graph shutdown) never races running jobs, bounded so a
+    // hung non-job op cannot freeze plugin shutdown indefinitely.
     for flag in detached.lock().unwrap_or_else(|e| e.into_inner()).values() {
         flag.store(true, Ordering::Release);
     }
     for flag in rpc_cancels.lock().unwrap_or_else(|e| e.into_inner()).values() {
         flag.store(true, Ordering::Release);
     }
-    let rpc = std::mem::take(&mut *rpc_threads.lock().unwrap_or_else(|e| e.into_inner()));
-    for thread in rpc {
-        let _ = thread.join();
-    }
-    let detached = std::mem::take(&mut *detached_threads.lock().unwrap_or_else(|e| e.into_inner()));
-    for thread in detached {
-        let _ = thread.join();
+    let mut workers = std::mem::take(&mut *rpc_threads.lock().unwrap_or_else(|e| e.into_inner()));
+    workers.extend(std::mem::take(&mut *detached_threads.lock().unwrap_or_else(|e| e.into_inner())));
+    let unfinished = join_workers_bounded(workers, SHUTDOWN_JOIN_TIMEOUT);
+    if unfinished > 0 {
+        eprintln!(
+            "plugin-common: {unfinished} worker thread(s) still running after shutdown timeout ({SHUTDOWN_JOIN_TIMEOUT:?})"
+        );
     }
     plugin.release_all();
     let _ = out.lock().map(|mut w| w.flush());
     Ok(())
+}
+
+/// Overall budget for joining in-flight RPC and detached worker threads on `bye`/EOF.
+const SHUTDOWN_JOIN_TIMEOUT: Duration = Duration::from_secs(10);
+
+fn join_workers_bounded(threads: Vec<std::thread::JoinHandle<()>>, timeout: Duration) -> usize {
+    let deadline = Instant::now() + timeout;
+    let mut pending = threads;
+    while !pending.is_empty() {
+        let mut still_running = Vec::new();
+        for handle in pending {
+            if handle.is_finished() {
+                let _ = handle.join();
+            } else {
+                still_running.push(handle);
+            }
+        }
+        pending = still_running;
+        if pending.is_empty() || Instant::now() >= deadline {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    pending.len()
 }
 
 fn start_detached(
@@ -545,4 +605,23 @@ fn start_detached(
 /// A JSON-RPC error object.
 pub fn rpc_error(code: i64, message: impl Into<String>) -> Json {
     json!({"code": code, "message": message.into()})
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn join_workers_bounded_returns_after_timeout_and_joins_finished_threads() {
+        let fast = std::thread::spawn(|| {});
+        let (tx, rx) = mpsc::channel::<()>();
+        let slow = std::thread::spawn(move || {
+            let _ = rx.recv_timeout(Duration::from_secs(5));
+        });
+        let start = Instant::now();
+        let unfinished = join_workers_bounded(vec![fast, slow], Duration::from_millis(80));
+        assert_eq!(unfinished, 1, "only the hung worker should remain");
+        assert!(start.elapsed() < Duration::from_secs(2), "join must not wait for the slow worker");
+        let _ = tx.send(());
+    }
 }

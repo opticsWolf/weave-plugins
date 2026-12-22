@@ -371,6 +371,9 @@ impl GraphManager {
             auth: true,
             allow_remote: false,
             idle_exit: (!self.idle_exit.is_zero()).then_some(self.idle_exit),
+            // okfgraph 0.21.2 (rev a70c1569) only has `ServerMode::Full` and
+            // `ServerMode::Session`; knowledge ops require `Full`. Session-only
+            // ops are rejected at `brocart.op` in `src/rpc.rs`.
             mode: ServerMode::Full,
         };
         let (exit_tx, exit_rx) = std::sync::mpsc::channel::<Result<(), String>>();
