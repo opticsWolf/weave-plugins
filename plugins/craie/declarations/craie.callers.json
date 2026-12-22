@@ -84,7 +84,7 @@
       "name": "entity_id",
       "label": "Entity",
       "description": "The entity id whose calls to list.",
-      "role": "INTERNAL",
+      "role": "BIDIRECTIONAL",
       "datatype": "string",
       "default": ""
     },

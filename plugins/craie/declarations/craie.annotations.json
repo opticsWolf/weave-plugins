@@ -80,7 +80,7 @@
       "name": "target",
       "label": "Target",
       "description": "The target to read, or the scope for open items.",
-      "role": "INTERNAL",
+      "role": "BIDIRECTIONAL",
       "datatype": "string",
       "default": ""
     },

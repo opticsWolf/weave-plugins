@@ -77,7 +77,7 @@
       "name": "entity_id",
       "label": "Entity",
       "description": "The entity id to measure.",
-      "role": "INTERNAL",
+      "role": "BIDIRECTIONAL",
       "datatype": "string",
       "default": ""
     },

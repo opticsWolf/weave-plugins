@@ -9,7 +9,7 @@
     "class": "Craie",
     "subclass": "Project",
     "summary": "Load one repository into Craie and report its index status and freshness.",
-    "description": "Resident: holds one repository's CodeRadar project loaded in the Craie service and outputs a project handle for the other Craie nodes. Choose a reindex mode to refresh or rebuild the index on compute; a reindex runs detached and reports progress.",
+    "description": "Resident: holds one repository's CodeRadar project loaded in the Craie service and outputs a project handle for the other Craie nodes. Choose a reindex mode to refresh or rebuild the index on compute; a reindex runs detached and reports progress. Updates only the disposable .coderadar/cache/ index and never modifies user source files.",
     "tags": [
       "craie",
       "coderadar",
@@ -31,9 +31,6 @@
   "resident": true,
   "effects": {
     "reads": [
-      "fs"
-    ],
-    "writes": [
       "fs"
     ],
     "cost": "expensive"
@@ -71,7 +68,7 @@
       "name": "root",
       "label": "Project root",
       "description": "The repository to query when no project handle is wired.",
-      "role": "INTERNAL",
+      "role": "BIDIRECTIONAL",
       "datatype": "dirpath",
       "default": "",
       "mode": "folder"

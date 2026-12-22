@@ -79,7 +79,7 @@
       "name": "file",
       "label": "File",
       "description": "The file, relative to the project root.",
-      "role": "INTERNAL",
+      "role": "BIDIRECTIONAL",
       "datatype": "string",
       "default": ""
     },

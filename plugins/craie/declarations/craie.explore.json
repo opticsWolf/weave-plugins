@@ -77,7 +77,7 @@
       "name": "query",
       "label": "Query",
       "description": "The question or topic to explore.",
-      "role": "INTERNAL",
+      "role": "BIDIRECTIONAL",
       "datatype": "string",
       "default": ""
     },

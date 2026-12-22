@@ -573,6 +573,17 @@ mod tests {
                     port["description"].as_str().is_some_and(|d| !d.is_empty()),
                     "{kind}: port description"
                 );
+                if let Some(ctrl_name) =
+                    port.get("fallback").and_then(Json::as_str).and_then(|s| s.strip_prefix("control:"))
+                {
+                    let ctrl = decl["controls"]
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .find(|c| c["name"] == ctrl_name)
+                        .unwrap_or_else(|| panic!("{kind}: missing fallback control {ctrl_name}"));
+                    assert_eq!(ctrl["role"], "BIDIRECTIONAL", "{kind}: control {ctrl_name} role");
+                }
             }
             for port in decl["ports"]["outputs"].as_array().into_iter().flatten() {
                 assert_ne!(port.get("streams"), Some(&json!(false)), "{kind}: output streams: false");

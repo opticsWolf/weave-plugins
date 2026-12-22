@@ -18,10 +18,10 @@
 //!   write lock is taken once more so pending mutations (and the provenance
 //!   writes CodeRadar records inside them) have finished.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, OnceLock, Weak};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, Weak};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
@@ -181,9 +181,32 @@ impl Drop for PendingUse {
     }
 }
 
+/// Removes a root key from `Registry::evicting` and wakes waiters once
+/// `Entry::shutdown` finishes (even if it unwinds).
+struct EvictingGuard<'a> {
+    evicting: &'a (Mutex<HashSet<String>>, Condvar),
+    keys: Vec<String>,
+}
+
+impl Drop for EvictingGuard<'_> {
+    fn drop(&mut self) {
+        if self.keys.is_empty() {
+            return;
+        }
+        let mut set = lock(&self.evicting.0);
+        for key in self.keys.drain(..) {
+            set.remove(&key);
+        }
+        self.evicting.1.notify_all();
+    }
+}
+
 /// The registry: one entry per canonical root.
 pub struct Registry {
     entries: Mutex<HashMap<String, Arc<Entry>>>,
+    /// Roots currently executing `Entry::shutdown` (outside `entries`);
+    /// concurrent `acquire()` calls for the same root wait until teardown finishes.
+    evicting: (Mutex<HashSet<String>>, Condvar),
     idle_ms: AtomicU64,
     lease_renew_ms: AtomicU64,
     watch: bool,
@@ -198,6 +221,7 @@ impl Registry {
     pub fn new(idle: Duration, watch: bool, opener: Box<Opener>) -> Registry {
         Registry {
             entries: Mutex::new(HashMap::new()),
+            evicting: (Mutex::new(HashSet::new()), Condvar::new()),
             idle_ms: AtomicU64::new(idle.as_millis().min(u128::from(u64::MAX)) as u64),
             lease_renew_ms: AtomicU64::new(
                 lease::DEFAULT_LEASE_RENEW.as_millis().min(u128::from(u64::MAX)) as u64
@@ -272,10 +296,23 @@ impl Registry {
             return Err(format!("InvalidRequest: `{}` is not a readable project directory", root.display()));
         }
         let key = core_indexer::engine::root_key(root);
-        let entry = {
+        let entry = loop {
             let mut entries = lock(&self.entries);
+            if self.closing.load(Ordering::SeqCst) {
+                return Err("EngineError: craie is shutting down".to_string());
+            }
+            let mut evicting = lock(&self.evicting.0);
+            if evicting.contains(&key) {
+                // Release `entries` before waiting so other roots stay unblocked.
+                drop(entries);
+                while evicting.contains(&key) {
+                    evicting = self.evicting.1.wait(evicting).unwrap_or_else(|e| e.into_inner());
+                }
+                continue;
+            }
+            drop(evicting);
             let entry = entries
-                .entry(key)
+                .entry(key.clone())
                 .or_insert_with(|| {
                     Arc::new(Entry {
                         root: root.to_path_buf(),
@@ -289,7 +326,7 @@ impl Registry {
                 .clone();
             // Counted under the registry lock: from here no sweep evicts it.
             entry.users.fetch_add(1, Ordering::SeqCst);
-            entry
+            break entry;
         };
         let pending = PendingUse(Arc::clone(&entry));
         let loaded = {
@@ -337,9 +374,11 @@ impl Registry {
     fn sweep_with(&self, idle: Duration) -> usize {
         let now = Instant::now();
         let mut victims = Vec::new();
+        let mut keys = Vec::new();
         {
             let mut entries = lock(&self.entries);
-            entries.retain(|_, entry| {
+            let mut evicting = lock(&self.evicting.0);
+            entries.retain(|key, entry| {
                 if entry.users.load(Ordering::SeqCst) != 0 {
                     return true;
                 }
@@ -355,10 +394,13 @@ impl Registry {
                 };
                 drop(write);
                 entry.evicted.store(true, Ordering::SeqCst);
+                evicting.insert(key.clone());
+                keys.push(key.clone());
                 victims.push(Arc::clone(entry));
                 false
             });
         }
+        let _guard = EvictingGuard { evicting: &self.evicting, keys };
         let mut dropped = 0;
         for victim in victims {
             if victim.shutdown() {

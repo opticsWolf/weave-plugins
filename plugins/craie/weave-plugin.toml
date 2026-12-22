@@ -31,7 +31,7 @@ rpc = "craie"
 # lane may start language servers.
 [capabilities]
 fs = ["*"]
-net = ["127.0.0.1", "localhost"]
+net = ["127.0.0.1", "::1", "localhost"]
 threads = true
 subprocess = true
 

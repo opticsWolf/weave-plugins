@@ -18,7 +18,9 @@
 //! on embroider's first request (open admin routes on loopback, D13).
 
 use std::hash::{Hash, Hasher};
+use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use coderadar::api::{Project, ProjectConfig};
 use plugin_common::discovery;
@@ -131,9 +133,35 @@ pub fn overlay_config_in(
         "# Written by craie: {}/.coderadar.toml with embroider's HTTP embedding lane.\n",
         root.display()
     );
-    std::fs::write(&file, format!("{header}{text}"))
-        .map_err(|err| format!("EngineError: {}: {err}", file.display()))?;
+    write_atomic(&file, format!("{header}{text}").as_bytes())?;
     Ok(Some((file, endpoint.to_string())))
+}
+
+/// Write *bytes* to a unique sibling temp file and rename it into place so
+/// concurrent `craie` processes never observe a partially written config file.
+fn write_atomic(target: &Path, bytes: &[u8]) -> Result<(), String> {
+    static SEQ: AtomicU64 = AtomicU64::new(0);
+    let parent = target.parent().unwrap_or_else(|| Path::new("."));
+    let stem = target.file_name().and_then(|n| n.to_str()).unwrap_or("config.toml");
+    let pid = std::process::id();
+    let seq = SEQ.fetch_add(1, Ordering::Relaxed);
+    let tmp = parent.join(format!(".{stem}.{pid}.{seq}.tmp"));
+    let mut file = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&tmp)
+        .map_err(|err| format!("EngineError: {}: {err}", tmp.display()))?;
+    if let Err(err) = file.write_all(bytes).and_then(|()| file.sync_all()) {
+        drop(file);
+        let _ = std::fs::remove_file(&tmp);
+        return Err(format!("EngineError: {}: {err}", tmp.display()));
+    }
+    drop(file);
+    if let Err(err) = std::fs::rename(&tmp, target) {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(format!("EngineError: {} -> {}: {err}", tmp.display(), target.display()));
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -178,5 +206,38 @@ mod tests {
             .unwrap()
             .is_none());
         assert_eq!(configured_endpoint(root.path()).as_deref(), Some("http://elsewhere/v1"));
+    }
+
+    #[test]
+    fn concurrent_overlay_writes_are_atomic_and_leave_no_temp_files() {
+        let root = tempfile::tempdir().unwrap();
+        let state = root.path().join("state");
+        std::fs::write(root.path().join(".coderadar.toml"), "[project]\nname = \"concurrent\"\n").unwrap();
+
+        let mut threads = Vec::new();
+        for i in 0..6 {
+            let root_path = root.path().to_path_buf();
+            let state_dir = state.clone();
+            threads.push(std::thread::spawn(move || {
+                let endpoint = format!("http://127.0.0.1:{}/v1", 5000 + i);
+                for _ in 0..8 {
+                    let (file, got) =
+                        overlay_config_in(&state_dir, &root_path, &endpoint).unwrap().expect("overlay");
+                    assert_eq!(got, endpoint);
+                    let content = std::fs::read_to_string(&file).unwrap();
+                    let table: toml::Table = content.parse().expect("valid TOML");
+                    assert!(table["embedding"]["endpoint_url"].as_str().is_some());
+                }
+            }));
+        }
+        for thread in threads {
+            thread.join().unwrap();
+        }
+        let leftovers: Vec<_> = std::fs::read_dir(&state)
+            .unwrap()
+            .filter_map(Result::ok)
+            .filter(|entry| entry.path().extension().and_then(|e| e.to_str()) == Some("tmp"))
+            .collect();
+        assert!(leftovers.is_empty(), "leftover temp files: {leftovers:?}");
     }
 }

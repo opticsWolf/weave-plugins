@@ -86,7 +86,7 @@
       "name": "query",
       "label": "Query",
       "description": "What to search for.",
-      "role": "INTERNAL",
+      "role": "BIDIRECTIONAL",
       "datatype": "string",
       "default": ""
     },
