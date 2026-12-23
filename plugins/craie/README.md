@@ -10,6 +10,7 @@
 [![Rust 1.97+](https://img.shields.io/badge/rust-1.97%2B-2FA8E0?labelColor=1A1330&logo=rust&logoColor=white)](../../Cargo.toml)
 [![Plugin for Weave 0.3](https://img.shields.io/badge/plugin%20for-Weave%200.3-EE3F7F?labelColor=1A1330)](https://github.com/opticsWolf/Weave)
 [![CI](https://img.shields.io/github/actions/workflow/status/opticsWolf/weave-plugins/ci.yml?branch=main&label=ci&labelColor=1A1330)](https://github.com/opticsWolf/weave-plugins/actions/workflows/ci.yml)
+[![Website](https://img.shields.io/badge/website-Craie-2F6FE8?labelColor=1A1330)](https://opticswolf.github.io/weave-plugins/craie/)
 
 Craie brings [CodeRadar](https://github.com/opticsWolf/CodeRadar)'s code
 intelligence to Weave: symbol search, call graphs, blast radius, code smells,
