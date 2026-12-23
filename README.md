@@ -70,6 +70,9 @@ Brocart 0.1.2 (`brocart-v0.1.2`) is a follow-up patch release that supersedes
 both tags remain at their original commits. See `CHANGELOG.md` for release notes and `RELEASING.md` for
 the tag scheme, archives and catalog entries.
 
+Craie 0.1.1 (`craie-v0.1.1`) supersedes `craie-v0.1.0`, which Weave refuses to
+load.
+
 ## Layout
 
 ```text

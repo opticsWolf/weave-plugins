@@ -20,7 +20,7 @@ green CI, plus per-platform archives whose SHA-256 digests feed Weave's
 | Weave | 0.3.0 | `v0.3.0` (Weave repository) |
 | OKFgraph | 0.21.3 | `v0.21.3` (OKFgraph repository) |
 | weave-plugin | 1.3 | — |
-| Craie | 0.1.0 | `craie-v0.1.0` |
+| Craie | 0.1.1 | `craie-v0.1.1` (supersedes `craie-v0.1.0`) |
 | Embroider | 0.2.0 | `embroider-v0.2.0` |
 | Bobine | 0.2.0 | `bobine-v0.2.0` |
 | Brocart | 0.1.2 | `brocart-v0.1.2` (supersedes `brocart-v0.1.0` and `brocart-v0.1.1`) |

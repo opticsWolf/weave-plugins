@@ -101,7 +101,7 @@
     },
     {
       "kind": "display",
-      "name": "status",
+      "name": "message",
       "label": "Status",
       "description": "What the last compute returned.",
       "role": "DISPLAY",

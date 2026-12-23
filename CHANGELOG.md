@@ -5,6 +5,14 @@ described in `RELEASING.md`.
 
 ## Unreleased
 
+## 2026-12-23 — Craie 0.1.1
+
+### Craie 0.1.1 — `craie-v0.1.1`
+
+- Loads in Weave. Weave refused Craie 0.1.0 (WL111) because the Craie Project
+  node had a display and an output both named `status`. The display is now
+  named `message`; the `status` output is unchanged.
+
 ## 2026-12-23 — Brocart 0.1.2
 
 ### Brocart 0.1.2 — `brocart-v0.1.2`

@@ -163,8 +163,10 @@ fn status(ctx: &mut Ctx, text: impl Into<String>) {
     ctx.display("status", text.into());
 }
 
+const NO_ROOT: &str = "No project: wire a Craie Project node or set root.";
+
 fn no_root(ctx: &mut Ctx) {
-    status(ctx, "No project: wire a Craie Project node or set root.");
+    status(ctx, NO_ROOT);
 }
 
 fn root_label(prepared: &Prepared) -> String {
@@ -261,8 +263,10 @@ fn prepare_project(inputs: &Inputs) -> Result<Prepared, String> {
 }
 
 fn run_project(prepared: &Prepared, ctx: &mut Ctx) -> Result<Vec<(&'static str, Json)>, String> {
+    // Its display is `message`: `status` is an output here, and Weave refuses a
+    // set whose control shares its name with an output (WL111).
     let Some(root) = prepared.root.clone() else {
-        no_root(ctx);
+        ctx.display("message", NO_ROOT);
         return Ok(vec![("project", Json::Null), ("status", Json::Null)]);
     };
     let mut reindexed = Json::Null;
@@ -277,8 +281,8 @@ fn run_project(prepared: &Prepared, ctx: &mut Ctx) -> Result<Vec<(&'static str, 
         "status": index_status,
         "reindex": reindexed,
     });
-    status(
-        ctx,
+    ctx.display(
+        "message",
         format!("{} · {}", canonical.display(), if reindexed.is_null() { "loaded" } else { "reindexed" }),
     );
     Ok(vec![("project", project), ("status", index_status)])
@@ -596,7 +600,13 @@ mod tests {
                     "{kind}: port description"
                 );
             }
+            let outputs = decl["ports"]["outputs"].as_array().expect("outputs");
             for control in decl["controls"].as_array().into_iter().flatten() {
+                assert!(
+                    outputs.iter().all(|port| port["name"] != control["name"]),
+                    "{kind}: control {} shares its name with an output (WL111)",
+                    control["name"]
+                );
                 assert_ne!(control.get("persisted"), Some(&json!(true)), "{kind}: control persisted: true");
                 assert!(
                     control["description"].as_str().is_some_and(|d| !d.is_empty()),
