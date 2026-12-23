@@ -5,6 +5,13 @@ described in `RELEASING.md`.
 
 ## Unreleased
 
+### Craie
+
+- Updated CodeRadar from 0.19.0 to 0.20.1. The nodes and `craie.*` methods are
+  unchanged. If you turn on language servers, CodeRadar now also supports
+  C and C++, and finds definitions on Windows when the project path
+  uses short folder names.
+
 ## 2026-12-23 — Craie 0.1.1
 
 ### Craie 0.1.1 — `craie-v0.1.1`

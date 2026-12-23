@@ -189,7 +189,7 @@ pub fn try_generate() -> Result<Json, String> {
         "contract": CONTRACT,
         "version": format!("{CONTRACT_MAJOR}.0"),
         "namespace": "craie",
-        "coderadar": "0.19",
+        "coderadar": "0.20",
         "transports": {
             "weave-node": "craie --weave-node: weave-node 2.0 service child; {\"op\":\"rpc\"} / {\"op\":\"rpc_cancel\"} frames, replies {\"op\":\"rpc_result\"}. service_rpc drops progress frames (weave-node 2.0 has no RPC progress frame); detached craie.project reindex node computes emit progress frames.",
             "serve": "craie serve --root <repo>: JSON-RPC 2.0, one JSON object per line on stdin/stdout; cancel with the $/cancelRequest notification {\"id\": k}; long calls send craie.progress notifications {\"id\", \"done\", \"message\"}.",

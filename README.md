@@ -33,7 +33,7 @@ clients outside Weave.
 
 | Plugin | Directory | Package | Binary | Manifest id | Standalone mode | Extra dependencies |
 |---|---|---|---|---|---|---|
-| Craie | `plugins/craie/` | `craie` | `craie` | `opticswolf/craie` | `craie serve --root <repo>` | `coderadar` 0.19 (`default-features = false`, `watcher`) |
+| Craie | `plugins/craie/` | `craie` | `craie` | `opticswolf/craie` | `craie serve --root <repo>` | `coderadar` 0.20 (`default-features = false`, `watcher`) |
 | Embroider | `plugins/embroider/` | `embroider-plugin` | `embroider` | `opticswolf/embroider` | `embroider --listen <addr>` | `embroider` =0.17.1 (`runtime`) |
 | Bobine | `plugins/bobine/` | `bobine-plugin` | `bobine-plugin` | `opticswolf/bobine` | `bobine-plugin --listen <addr>` | `bobine` 0.13 |
 | Brocart | `plugins/brocart/` | `brocart-plugin` | `brocart` | `opticswolf/brocart` | `brocart --listen <addr>` | `okfgraph` 0.21.3 (`server`, `http-embed`; no `ort`) |
