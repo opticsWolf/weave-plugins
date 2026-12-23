@@ -144,7 +144,7 @@ td code,tbody th{white-space:nowrap}
 .duo .head{margin:0}
 .steps p{margin-bottom:12px;color:var(--soft)}
 .get{display:flex;flex-wrap:wrap;gap:10px 24px}
-.steps .get+p{margin:12px 0 0}
+.steps .get+p{margin:12px 0}
 
 /* the four, and the way on to the others */
 .four,.more{list-style:none;margin:0;padding:0}
@@ -244,15 +244,18 @@ td code,tbody th{white-space:nowrap}
 <section class="start" id="start"><div class="wrap">
   <div class="head">
     <h2>Install Bobine</h2>
-    <p class="soft">Bobine needs Weave 0.3. It also needs <a href="../embroider/">Embroider</a> 0.2, so install that one first, in the same way.</p>
+    <p class="soft">Bobine needs Weave 0.3. It also needs <a href="../embroider/">Embroider</a> 0.2.</p>
     <p><a href="https://github.com/opticsWolf/weave-plugins/releases?q=bobine-v">All releases and checksums</a></p>
   </div>
   <div class="steps">
-    <div><h3>Download it</h3><p>Version 0.2.0 for your system:</p><div class="get"><a href="https://github.com/opticsWolf/weave-plugins/releases/download/bobine-v0.2.0/bobine-v0.2.0-windows-x86_64.zip">Windows</a><a href="https://github.com/opticsWolf/weave-plugins/releases/download/bobine-v0.2.0/bobine-v0.2.0-linux-x86_64.zip">Linux</a><a href="https://github.com/opticsWolf/weave-plugins/releases/download/bobine-v0.2.0/bobine-v0.2.0-macos-aarch64.zip">macOS, Apple silicon</a></div></div>
-    <div><h3>Unpack it into your plugin folder</h3><p>The file <code>weave-plugin.toml</code> belongs directly inside this folder.</p><div class="cmd"><pre><code>~/.weave/plugins/opticswolf/bobine</code></pre><button type="button">Copy</button></div></div>
-    <div><h3>Start Weave with your plugins</h3><p>Run this in your copy of the Weave repository. <code>--grant-new</code> agrees to the access your plugins ask for.</p><div class="cmd"><pre><code>cargo run -p weave-gpui --features plugins -- \
+    <div><h3>Install it with one command</h3><p>Run this in an up-to-date copy of the Weave repository. It downloads the plugin, checks it and puts it in your plugin folder, together with Embroider.</p><div class="cmd"><pre><code>cargo run -p weave-host \
+  --features plugins \
+  --bin weave-control -- \
+  plugins.install opticswolf/bobine</code></pre><button type="button">Copy</button></div></div>
+    <div><h3>Start Weave with your plugins</h3><p>Run this in the same place. <code>--grant-new</code> agrees to the access your plugins ask for.</p><div class="cmd"><pre><code>cargo run -p weave-gpui --features plugins -- \
   --plugins "$HOME/.weave/plugins/opticswolf" \
   --grant-new</code></pre><button type="button">Copy</button></div></div>
+    <div><h3>Or download it yourself</h3><p>Version 0.2.0 for your system:</p><div class="get"><a href="https://github.com/opticsWolf/weave-plugins/releases/download/bobine-v0.2.0/bobine-v0.2.0-windows-x86_64.zip">Windows</a><a href="https://github.com/opticsWolf/weave-plugins/releases/download/bobine-v0.2.0/bobine-v0.2.0-linux-x86_64.zip">Linux</a><a href="https://github.com/opticsWolf/weave-plugins/releases/download/bobine-v0.2.0/bobine-v0.2.0-macos-aarch64.zip">macOS, Apple silicon</a></div><p>Unpack it so that <code>weave-plugin.toml</code> is directly inside this folder. Do the same for Embroider.</p><div class="cmd"><pre><code>~/.weave/plugins/opticswolf/bobine</code></pre><button type="button">Copy</button></div></div>
     <div><h3>Or build it from source</h3><p>You need Rust 1.97 or newer.</p><div class="cmd"><pre><code>git clone https://github.com/opticsWolf/weave-plugins
 cd weave-plugins
 cargo build --release -p bobine-plugin</code></pre><button type="button">Copy</button></div></div>
