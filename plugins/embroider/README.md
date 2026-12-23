@@ -1,3 +1,8 @@
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../../assets/brand/embroider/embroider-lockup-dark.svg">
+  <img src="../../assets/brand/embroider/embroider-lockup-light.svg" alt="Embroider" height="110">
+</picture>
+
 # `embroider` plugin
 
 ONNX Runtime's one process in the Weave stack (plan D11, §10.1, §10.6). It

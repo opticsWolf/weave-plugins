@@ -1,3 +1,8 @@
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../../assets/brand/bobine/bobine-lockup-dark.svg">
+  <img src="../../assets/brand/bobine/bobine-lockup-light.svg" alt="Bobine" height="110">
+</picture>
+
 # Bobine plugin (`bobine-plugin`)
 
 Bobine's document converter (PDF, Office, JATS/HTML and text to Markdown with

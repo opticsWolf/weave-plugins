@@ -1,4 +1,16 @@
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/brand/weave-plugins/weave-plugins-lockup-dark.svg">
+  <img src="assets/brand/weave-plugins/weave-plugins-lockup-light.svg" alt="Weave plugins" height="120">
+</picture>
+
 # weave-plugins
+
+<p>
+  <a href="plugins/craie"><img src="assets/brand/craie/craie-icon.svg" alt="Craie" title="Craie" width="72"></a>
+  <a href="plugins/embroider"><img src="assets/brand/embroider/embroider-icon.svg" alt="Embroider" title="Embroider" width="72"></a>
+  <a href="plugins/bobine"><img src="assets/brand/bobine/bobine-icon.svg" alt="Bobine" title="Bobine" width="72"></a>
+  <a href="plugins/brocart"><img src="assets/brand/brocart/brocart-icon.svg" alt="Brocart" title="Brocart" width="72"></a>
+</p>
 
 Weave's own plugin sets, in one Cargo workspace (plan D10 / §10.1): **Craie**
 (CodeRadar's code intelligence), **embroider** (the shared ONNX inference

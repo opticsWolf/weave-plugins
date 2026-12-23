@@ -1,3 +1,8 @@
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../../assets/brand/brocart/brocart-lockup-dark.svg">
+  <img src="../../assets/brand/brocart/brocart-lockup-light.svg" alt="Brocart" height="110">
+</picture>
+
 # Brocart (`opticswolf/brocart`)
 
 Brocart is the OKFgraph knowledge-graph plugin (D12, §10.8): package
