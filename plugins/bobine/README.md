@@ -5,6 +5,13 @@
 
 # Bobine plugin (`bobine-plugin`)
 
+[![Release](https://img.shields.io/github/v/release/opticsWolf/weave-plugins?filter=bobine-v*&label=release&labelColor=1A1330&color=F0702E)](https://github.com/opticsWolf/weave-plugins/releases?q=bobine-v)
+[![License: AGPL-3.0-only](https://img.shields.io/badge/license-AGPL--3.0--only-A440EA?labelColor=1A1330)](../../LICENSE)
+[![Rust 1.97+](https://img.shields.io/badge/rust-1.97%2B-F6A821?labelColor=1A1330&logo=rust&logoColor=white)](../../Cargo.toml)
+[![Plugin for Weave 0.3](https://img.shields.io/badge/plugin%20for-Weave%200.3-EE3F7F?labelColor=1A1330)](https://github.com/opticsWolf/Weave)
+[![Needs Embroider 0.2](https://img.shields.io/badge/needs-Embroider%200.2-D92E6B?labelColor=1A1330)](../embroider)
+[![CI](https://img.shields.io/github/actions/workflow/status/opticsWolf/weave-plugins/ci.yml?branch=main&label=ci&labelColor=1A1330)](https://github.com/opticsWolf/weave-plugins/actions/workflows/ci.yml)
+
 Bobine's document converter (PDF, Office, JATS/HTML and text to Markdown with
 staged assets) as a Weave plugin set. It runs in two modes:
 

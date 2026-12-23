@@ -5,6 +5,13 @@
 
 # Brocart (`opticswolf/brocart`)
 
+[![Release](https://img.shields.io/github/v/release/opticsWolf/weave-plugins?filter=brocart-v*&label=release&labelColor=1A1330&color=1292A8)](https://github.com/opticsWolf/weave-plugins/releases?q=brocart-v)
+[![License: AGPL-3.0-only](https://img.shields.io/badge/license-AGPL--3.0--only-A440EA?labelColor=1A1330)](../../LICENSE)
+[![Rust 1.97+](https://img.shields.io/badge/rust-1.97%2B-1FB59A?labelColor=1A1330&logo=rust&logoColor=white)](../../Cargo.toml)
+[![Plugin for Weave 0.3](https://img.shields.io/badge/plugin%20for-Weave%200.3-EE3F7F?labelColor=1A1330)](https://github.com/opticsWolf/Weave)
+[![Needs Embroider 0.2](https://img.shields.io/badge/needs-Embroider%200.2-D92E6B?labelColor=1A1330)](../embroider)
+[![CI](https://img.shields.io/github/actions/workflow/status/opticsWolf/weave-plugins/ci.yml?branch=main&label=ci&labelColor=1A1330)](https://github.com/opticsWolf/weave-plugins/actions/workflows/ci.yml)
+
 Brocart is the OKFgraph knowledge-graph plugin (D12, §10.8): package
 `brocart-plugin`, binary `brocart`, plugin set version `0.1.2`, RPC namespace
 `brocart.*`.

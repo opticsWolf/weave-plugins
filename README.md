@@ -5,6 +5,11 @@
 
 # weave-plugins
 
+[![License: AGPL-3.0-only](https://img.shields.io/badge/license-AGPL--3.0--only-A440EA?labelColor=1A1330)](LICENSE)
+[![Rust 1.97+](https://img.shields.io/badge/rust-1.97%2B-FF7A45?labelColor=1A1330&logo=rust&logoColor=white)](Cargo.toml)
+[![Plugins for Weave 0.3](https://img.shields.io/badge/plugins%20for-Weave%200.3-EE3F7F?labelColor=1A1330)](https://github.com/opticsWolf/Weave)
+[![CI](https://img.shields.io/github/actions/workflow/status/opticsWolf/weave-plugins/ci.yml?branch=main&label=ci&labelColor=1A1330)](https://github.com/opticsWolf/weave-plugins/actions/workflows/ci.yml)
+
 <p>
   <a href="plugins/craie"><img src="assets/brand/craie/craie-icon.svg" alt="Craie" title="Craie" width="72"></a>
   <a href="plugins/embroider"><img src="assets/brand/embroider/embroider-icon.svg" alt="Embroider" title="Embroider" width="72"></a>
