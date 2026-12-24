@@ -212,8 +212,8 @@ td code,tbody th{white-space:nowrap}
 
 <section><div class="wrap">
   <div class="head">
-    <h2>12 nodes for reading code</h2>
-    <p class="soft">None of them changes your source files.</p>
+    <h2>17 nodes for reading and reviewing code</h2>
+    <p class="soft">None of them changes your source files. Two can post to GitHub, and only when you allow it.</p>
   </div>
   <table>
     <thead><tr><th scope="col">To</th><th scope="col">Nodes</th><th scope="col">What you learn</th></tr></thead>
@@ -222,9 +222,11 @@ td code,tbody th{white-space:nowrap}
       <tr><th scope="row">Follow</th><td>Callers, Blast Radius</td><td class="soft">Who calls a function, what it calls, and what a change may reach</td></tr>
       <tr><th scope="row">Tidy</th><td>Code Smells, Dead Code, Code Clones, Dependency Cycles, Coupling</td><td class="soft">What to simplify, merge or remove</td></tr>
       <tr><th scope="row">Look back</th><td>Code History, Code Annotations</td><td class="soft">How a file changed, who wrote each line, and which notes and tasks are still open</td></tr>
+      <tr><th scope="row">Review</th><td>PR Brief, PR Check, Issue Draft</td><td class="soft">What a branch changes, whether it follows your rules, and what to write in an issue</td></tr>
+      <tr><th scope="row">Post</th><td>Create Pull Request, Create Issue</td><td class="soft">What would be posted. Turn off the dry run to post it with your own GitHub CLI</td></tr>
     </tbody>
   </table>
-  <p class="after">Keyword search and every report work offline with Craie alone. Search by meaning uses <a href="../embroider/">Embroider</a> when it is running.</p>
+  <p class="after">Keyword search and every report work offline with Craie alone; only posting needs GitHub. Search by meaning uses <a href="../embroider/">Embroider</a> when it is running.</p>
 </div></section>
 
 <section class="lone"><div class="wrap duo">
@@ -257,7 +259,7 @@ td code,tbody th{white-space:nowrap}
     <div><h3>Start Weave with your plugins</h3><p>Run this in the same place. <code>--grant-new</code> agrees to the access your plugins ask for.</p><div class="cmd"><pre><code>cargo run -p weave-gpui --features plugins -- \
   --plugins "$HOME/.weave/plugins/opticswolf" \
   --grant-new</code></pre><button type="button">Copy</button></div></div>
-    <div><h3>Or download it yourself</h3><p>Version 0.1.1 for your system:</p><div class="get"><a href="https://github.com/opticsWolf/weave-plugins/releases/download/craie-v0.1.1/craie-v0.1.1-windows-x86_64.zip">Windows</a><a href="https://github.com/opticsWolf/weave-plugins/releases/download/craie-v0.1.1/craie-v0.1.1-linux-x86_64.zip">Linux</a><a href="https://github.com/opticsWolf/weave-plugins/releases/download/craie-v0.1.1/craie-v0.1.1-macos-aarch64.zip">macOS, Apple silicon</a></div><p>Unpack it so that <code>weave-plugin.toml</code> is directly inside this folder.</p><div class="cmd"><pre><code>~/.weave/plugins/opticswolf/craie</code></pre><button type="button">Copy</button></div></div>
+    <div><h3>Or download it yourself</h3><p>Version 0.2.0 for your system:</p><div class="get"><a href="https://github.com/opticsWolf/weave-plugins/releases/download/craie-v0.2.0/craie-v0.2.0-windows-x86_64.zip">Windows</a><a href="https://github.com/opticsWolf/weave-plugins/releases/download/craie-v0.2.0/craie-v0.2.0-linux-x86_64.zip">Linux</a><a href="https://github.com/opticsWolf/weave-plugins/releases/download/craie-v0.2.0/craie-v0.2.0-macos-aarch64.zip">macOS, Apple silicon</a></div><p>Unpack it so that <code>weave-plugin.toml</code> is directly inside this folder.</p><div class="cmd"><pre><code>~/.weave/plugins/opticswolf/craie</code></pre><button type="button">Copy</button></div></div>
     <div><h3>Or build it from source</h3><p>You need Rust 1.97 or newer.</p><div class="cmd"><pre><code>git clone https://github.com/opticsWolf/weave-plugins
 cd weave-plugins
 cargo build --release -p craie</code></pre><button type="button">Copy</button></div></div>
