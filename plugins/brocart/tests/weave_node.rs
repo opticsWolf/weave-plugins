@@ -408,6 +408,130 @@ fn every_kind_computes_through_the_graph_owner_and_stub_embroider() {
     assert!(!service.discovery_path().exists());
 }
 
+/// Open a graph in *service* and import *files* (name, markdown) in order, so
+/// a link resolves when its target is listed before the file that names it.
+fn graph_with_files(service: &mut Service, dir: &TempDir, files: &[(&str, &str)]) -> Json {
+    let graph = service.compute_ok(
+        "brocart.knowledge_graph",
+        vec![],
+        json!({"db_path": db_path(dir), "embedding_dim": "512"}),
+    );
+    let handle = output_json(&graph, "knowledge");
+    let paths: Vec<String> = files
+        .iter()
+        .map(|(name, text)| {
+            let path = dir.path().join(name);
+            std::fs::write(&path, text).expect("write source");
+            path.to_string_lossy().into_owned()
+        })
+        .collect();
+    let ingest = service.compute_ok(
+        "brocart.okf_ingest",
+        vec![
+            ("knowledge_graph".to_string(), Value::Json(handle.clone())),
+            ("sources".to_string(), Value::Json(json!(paths))),
+        ],
+        json!({}),
+    );
+    assert_eq!(output(&ingest, "ingested_count"), &Value::Int(files.len() as i64));
+    handle
+}
+
+fn ids(rows: &Json) -> Vec<&str> {
+    rows.as_array().expect("rows").iter().filter_map(|row| row["id"].as_str()).collect()
+}
+
+#[test]
+fn graph_mode_returns_the_best_hit_and_the_concepts_it_is_linked_with() {
+    let stub = StubEmbroider::start();
+    let mut service = Service::start(&stub);
+    let (hello, _) = service.recv(Duration::from_secs(30));
+    assert_eq!(hello["op"], "hello");
+    let dir = tempfile::tempdir().expect("tempdir");
+    let handle = graph_with_files(
+        &mut service,
+        &dir,
+        &[
+            ("urchin.md", "---\ntitle: Urchin\n---\n\nSpiny echinoderm grazing kelp.\n"),
+            ("otter.md", "---\ntitle: Otter\n---\n\nFurry mammal floating, eating [shellfish](urchin.md).\n"),
+            ("volcano.md", "---\ntitle: Volcano\n---\n\nMolten basalt erupting.\n"),
+        ],
+    );
+    let mut ask = |query: &str, top_k: i64| {
+        service.compute_ok(
+            "brocart.okf_query",
+            vec![
+                ("knowledge_graph".to_string(), Value::Json(handle.clone())),
+                ("query".to_string(), Value::Text(query.to_string())),
+            ],
+            json!({"mode": "graph", "top_k": top_k}),
+        )
+    };
+
+    // Outgoing link: the hit comes first, then what it links to.
+    let outputs = ask("furry mammal floating", 5);
+    let rows = output_json(&outputs, "results");
+    assert_eq!(ids(&rows), ["otter", "urchin"], "{rows}");
+    assert_eq!(output(&outputs, "count"), &Value::Int(2));
+    assert_eq!(rows[1]["title"], "Urchin", "{rows}");
+    assert_eq!(rows[1]["concept_id"], "urchin", "{rows}");
+    assert!(rows[1].get("embedding").is_none(), "no vectors in the results");
+    let context = output_json(&outputs, "context_text");
+    let context = context.as_str().unwrap_or("");
+    assert!(context.starts_with("- Otter: "), "{context}");
+    assert!(context.contains("- Urchin: Spiny echinoderm grazing kelp."), "{context}");
+
+    // Incoming link.
+    let rows = output_json(&ask("spiny echinoderm grazing kelp", 5), "results");
+    assert_eq!(ids(&rows), ["urchin", "otter"], "{rows}");
+
+    // top_k bounds the whole list.
+    let rows = output_json(&ask("furry mammal floating", 1), "results");
+    assert_eq!(ids(&rows), ["otter"], "{rows}");
+
+    // No links: the hit alone.
+    let rows = output_json(&ask("molten basalt erupting", 5), "results");
+    assert_eq!(ids(&rows), ["volcano"], "{rows}");
+}
+
+#[test]
+fn cross_rank_reranks_chunks_and_concepts_and_names_the_fix_for_images() {
+    let stub = StubEmbroider::start();
+    let mut service = Service::start(&stub);
+    let (hello, _) = service.recv(Duration::from_secs(30));
+    assert_eq!(hello["op"], "hello");
+    let dir = tempfile::tempdir().expect("tempdir");
+    let handle = graph_with_files(
+        &mut service,
+        &dir,
+        &[("alpha.md", "Shared words alpha.\n"), ("beta.md", "Shared words beta.\n")],
+    );
+    let inputs = vec![
+        ("knowledge_graph".to_string(), Value::Json(handle)),
+        ("query".to_string(), Value::Text("shared words".to_string())),
+    ];
+
+    for target in ["chunks", "concepts"] {
+        let before = stub.rerank_requests();
+        let outputs = service.compute_ok(
+            "brocart.search",
+            inputs.clone(),
+            json!({"target": target, "rank": "cross", "limit": 5}),
+        );
+        let hits = output_json(&outputs, "hits");
+        assert_eq!(ids(&hits), ["beta", "alpha"], "{target}: {hits}");
+        assert!(hits[0]["cross_score"].is_number(), "{target}: {hits}");
+        assert_eq!(stub.rerank_requests(), before + 1, "{target}");
+    }
+
+    let (frame, _) =
+        service.compute("brocart.search", inputs, json!({"target": "images", "rank": "cross"}), 0, false);
+    assert_eq!(frame["op"], "error", "{frame}");
+    let text = frame.to_string();
+    assert!(text.contains("set 'rank' to 'auto' or 'none'"), "{text}");
+    assert!(!text.contains("search was refused"), "refused before the op: {text}");
+}
+
 #[test]
 fn detached_reembed_and_rpc_frames_share_the_service() {
     let stub = StubEmbroider::start();

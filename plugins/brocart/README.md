@@ -115,6 +115,12 @@ use token values), per-kind `effects` and state API 2. Only
 `brocart.reembed` and `brocart.okf_ingest` detach when the host offers a live
 channel.
 
+Every `brocart.okf_query` mode matches by meaning and by words together.
+`vector` searches text chunks and `keyword` searches whole concepts, the same
+as `hybrid`; neither is a vector-only or keyword-only search. `graph` returns
+the best chunk and the concepts linked with its document. `brocart.search`
+reranks chunks and concepts with `rank = cross`, not images.
+
 ## RPC methods
 
 `brocart.graphs`, `brocart.ensure`, `brocart.status`, `brocart.close`,

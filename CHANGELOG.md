@@ -10,6 +10,14 @@ described in `RELEASING.md`.
 - Clearer help text on every node's settings, inputs and outputs. Several
   texts were wrong, such as what each Knowledge Query mode searches.
 - Knowledge Re-embed names an icon that exists.
+- Knowledge Query's graph mode now returns the best hit, then the concepts it
+  links to or is linked from. Before, it left out the hit and incoming links,
+  and its results carried embedding vectors.
+- Knowledge Query's "Vector only" and "Keyword only" modes are now labelled
+  "Chunks (vector and keyword)" and "Concepts (same as Hybrid)", which is what
+  they run. Saved graphs keep working.
+- Knowledge Search can now rerank chunks with Cross-encoder. With Images it
+  says what to change instead of failing inside the search.
 
 ## 2026-12-25 — Embroider 0.2.1 and Bobine 0.2.1
 

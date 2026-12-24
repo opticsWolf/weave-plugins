@@ -35,6 +35,11 @@ impl Compute for SearchNode {
         if !RANKS.contains(&rank.as_str()) {
             return Err(format!("'rank' is one of {}, not '{}'", RANKS.join(", "), self.rank));
         }
+        if target == "images" && rank == "cross" {
+            return Err("images cannot be reranked: set 'rank' to 'auto' or 'none', or \
+                        'target' to 'chunks' or 'concepts'"
+                .to_string());
+        }
         let Some(options) = self.graph.clone() else {
             common::display_status(ctx, "No knowledge graph connected: wire a handle or name db_path.");
             self.hits = json!([]);
@@ -49,7 +54,12 @@ impl Compute for SearchNode {
         if rank == "none" {
             params.insert("rank".into(), json!("none"));
         } else if rank == "cross" {
-            params.insert("rank".into(), json!("cross"));
+            // The op takes `rank` for concepts only; chunks ask with `rerank`.
+            if target == "chunks" {
+                params.insert("rerank".into(), json!(true));
+            } else {
+                params.insert("rank".into(), json!("cross"));
+            }
         }
         let answer = graphs::manager()
             .call_op(options.clone(), "search", &params, false)

@@ -13,6 +13,7 @@ use crate::graphs::{self, GraphOptions};
 const DECLARATION: &str = include_str!("../../declarations/brocart.okf_query.json");
 const MODES: [&str; 4] = ["hybrid", "vector", "keyword", "graph"];
 const MAX_CONTEXT_CHARS: usize = 4000;
+const MAX_BODY_CHARS: usize = 500;
 
 #[derive(Default)]
 pub struct OkfQueryNode {
@@ -54,6 +55,49 @@ fn start_id(value: &Json) -> Option<String> {
         .filter(|id| !id.is_empty())
 }
 
+/// A linked concept as a result row. `traverse` returns the whole stored
+/// record, embedding vector included, so keep the readable fields and cut the
+/// body to the length a chunk hit has.
+fn linked_row(concept: &Json) -> Json {
+    let mut row = Map::new();
+    row.insert("id".into(), concept["id"].clone());
+    row.insert("concept_id".into(), concept["id"].clone());
+    for field in ["title", "type", "tags"] {
+        row.insert(field.into(), concept[field].clone());
+    }
+    // An empty description would hide the body from `context_text`.
+    if let Some(text) = concept["description"].as_str().filter(|text| !text.trim().is_empty()) {
+        row.insert("description".into(), json!(text));
+    }
+    let body = concept["body"].as_str().unwrap_or_default();
+    let body = match body.char_indices().nth(MAX_BODY_CHARS) {
+        Some((end, _)) => format!("{}...", &body[..end]),
+        None => body.to_string(),
+    };
+    row.insert("body".into(), json!(body));
+    Json::Object(row)
+}
+
+/// The best hit, then the concepts it links to or is linked from, by id.
+fn neighbourhood(hit: Json, id: &str, walked: Json) -> Vec<Json> {
+    let mut linked: Vec<Json> = walked
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|concept| concept["id"].as_str() != Some(id))
+        .map(linked_row)
+        .collect();
+    linked.sort_by(|a, b| a["id"].as_str().cmp(&b["id"].as_str()));
+    let mut hit = hit;
+    if let Some(row) = hit.as_object_mut() {
+        if let Some(title) = row.get("parent_title").cloned() {
+            row.insert("title".into(), title);
+        }
+    }
+    linked.insert(0, hit);
+    linked
+}
+
 impl Compute for OkfQueryNode {
     fn compute(&mut self, ctx: &mut Ctx) -> Result<(), String> {
         let query = self.query.trim().to_string();
@@ -85,22 +129,22 @@ impl Compute for OkfQueryNode {
             other => vec![other],
         };
         if mode == "graph" {
-            if let Some(start) = results.iter().find_map(start_id) {
-                let mut params = Map::new();
-                params.insert("start_id".into(), json!(start));
-                params.insert("depth".into(), json!(1));
-                let walked = manager
-                    .call_op(options, "traverse", &params, false)
-                    .map_err(|err| common::op_error("traverse", err))?;
-                results = match walked {
-                    Json::Array(rows) => rows,
-                    Json::Null => Vec::new(),
-                    other => vec![other],
-                };
-                results.truncate(top_k);
-            } else {
-                results.clear();
-            }
+            let best = results.into_iter().find_map(|hit| start_id(&hit).map(|id| (hit, id)));
+            results = match best {
+                Some((hit, start)) => {
+                    let mut params = Map::new();
+                    params.insert("start_id".into(), json!(start));
+                    params.insert("relationship".into(), json!("LINKS_TO"));
+                    params.insert("direction".into(), json!("BOTH"));
+                    params.insert("depth".into(), json!(1));
+                    let walked = manager
+                        .call_op(options, "traverse", &params, false)
+                        .map_err(|err| common::op_error("traverse", err))?;
+                    neighbourhood(hit, &start, walked)
+                }
+                None => Vec::new(),
+            };
+            results.truncate(top_k);
         }
         let count = results.len();
         let context = common::context_text(&results, MAX_CONTEXT_CHARS);

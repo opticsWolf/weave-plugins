@@ -93,17 +93,17 @@
       "kind": "choice",
       "name": "rank",
       "label": "Rank",
-      "description": "Whether a second model reorders the hits. Cross-encoder works only with the Concepts target.",
+      "description": "Whether a second model reorders the hits. Cross-encoder works with the Chunks and Concepts targets, not Images.",
       "role": "INTERNAL",
       "datatype": "string",
       "persisted": true,
       "default": "auto",
       "options": [
         {
-          "value": "auto", "label": "Graph default", "doc": "No extra reranking; currently the same as No rerank."
+          "value": "auto", "label": "Graph default", "doc": "No extra reranking; the same as No rerank."
         },
         {
-          "value": "cross", "label": "Cross-encoder", "doc": "Reorder concept hits with Embroider's reranking model. Fails for Chunks and Images."
+          "value": "cross", "label": "Cross-encoder", "doc": "Reorder chunk or concept hits with Embroider's reranking model. Not for Images."
         },
         {"value": "none", "label": "No rerank", "doc": "Keep the search's own order."}
       ]
