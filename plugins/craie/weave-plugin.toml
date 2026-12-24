@@ -12,7 +12,7 @@ format = "weave-plugin 1.2"
 [plugin]
 publisher = "opticswolf"
 id = "craie"
-version = "0.1.1"
+version = "0.2.0"
 weave = ">=0.3, <0.4"
 name = "Craie"
 description = "CodeRadar code intelligence: Weave node kinds and the craie.* RPC namespace."

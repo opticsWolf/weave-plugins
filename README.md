@@ -61,7 +61,7 @@ with OKFgraph 0.21.3:
 
 | Plugin | Version | Tag |
 |---|---|---|
-| Craie | 0.1.0 | `craie-v0.1.0` |
+| Craie | 0.2.0 | `craie-v0.2.0` |
 | Embroider | 0.2.0 | `embroider-v0.2.0` |
 | Bobine | 0.2.0 | `bobine-v0.2.0` |
 | Brocart | 0.1.0 | `brocart-v0.1.0` |
@@ -71,8 +71,8 @@ Brocart 0.1.2 (`brocart-v0.1.2`) is a follow-up patch release that supersedes
 both tags remain at their original commits. See `CHANGELOG.md` for release notes and `RELEASING.md` for
 the tag scheme, archives and catalog entries.
 
-Craie 0.1.1 (`craie-v0.1.1`) supersedes `craie-v0.1.0`, which Weave refuses to
-load.
+Craie 0.2.0 (`craie-v0.2.0`) follows `craie-v0.1.1`. Do not use
+`craie-v0.1.0`: Weave refuses to load it.
 
 ## Layout
 

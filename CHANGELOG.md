@@ -5,7 +5,15 @@ described in `RELEASING.md`.
 
 ## Unreleased
 
-### Craie
+### Brocart and Bobine
+
+- Clearer help text on every node's settings, inputs and outputs. Several
+  texts were wrong, such as what each Knowledge Query mode searches.
+- The Bobine node has an icon, and Knowledge Re-embed names one that exists.
+
+## 2026-12-24 — Craie 0.2.0
+
+### Craie 0.2.0 — `craie-v0.2.0`
 
 - Five new nodes. Three work offline and never post anything: **PR Brief**
   summarises what a branch changes, **PR Check** tests it against the
