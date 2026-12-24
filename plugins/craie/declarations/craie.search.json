@@ -47,7 +47,7 @@
         "type": "dict",
         "required": false,
         "shape_hint": "the handle a Craie Project node outputs",
-        "description": "The project to query; empty means the root control names it."
+        "description": "From a Craie Project node. Without it, set Project root."
       },
       {
         "name": "query",
@@ -61,12 +61,12 @@
       {
         "name": "rows",
         "type": "list",
-        "description": "CodeRadar's rows, exactly as the craie.* RPC returns them."
+        "description": "One row per match, best first."
       },
       {
         "name": "count",
         "type": "int",
-        "description": "How many rows came back."
+        "description": "How many matches came back."
       }
     ]
   },
@@ -75,7 +75,7 @@
       "kind": "path",
       "name": "root",
       "label": "Project root",
-      "description": "The repository to query when no project handle is wired.",
+      "description": "The repository's folder, used when no project is wired in.",
       "role": "INTERNAL",
       "datatype": "dirpath",
       "default": "",
@@ -94,7 +94,7 @@
       "kind": "choice",
       "name": "mode",
       "label": "Mode",
-      "description": "How hits are ranked.",
+      "description": "How matches are found and ordered.",
       "role": "INTERNAL",
       "datatype": "string",
       "default": "keyword",
@@ -102,17 +102,17 @@
         {
           "value": "keyword",
           "label": "Keyword",
-          "doc": "CodeRadar's symbol search."
+          "doc": "Match symbol names and text. Needs nothing else."
         },
         {
           "value": "semantic",
           "label": "Semantic",
-          "doc": "Embedding similarity over embroider's HTTP lane."
+          "doc": "Rank by meaning. Needs a running embroider host."
         },
         {
           "value": "hybrid",
           "label": "Hybrid",
-          "doc": "Keyword and embedding ranks fused."
+          "doc": "Keyword and meaning rankings combined. Needs a running embroider host."
         }
       ]
     },
@@ -120,7 +120,7 @@
       "kind": "text",
       "name": "kind",
       "label": "Entity kind",
-      "description": "Only entities of this kind (function, class, ...); empty for all.",
+      "description": "Keyword mode only: function, class, type_alias, constant, module, import or route. Empty searches all.",
       "role": "INTERNAL",
       "datatype": "string",
       "default": ""
@@ -129,7 +129,7 @@
       "kind": "int",
       "name": "top_k",
       "label": "Limit",
-      "description": "How many hits to return.",
+      "description": "Return at most this many matches.",
       "role": "INTERNAL",
       "datatype": "int",
       "default": 10,
@@ -141,7 +141,7 @@
       "kind": "display",
       "name": "status",
       "label": "Status",
-      "description": "What the last compute returned.",
+      "description": "How many matches the last run found, and in which project.",
       "role": "DISPLAY",
       "datatype": "string",
       "persisted": false,

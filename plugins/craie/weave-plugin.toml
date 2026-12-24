@@ -25,13 +25,15 @@ rpc = "craie"
 # without it (§10.5, D11, D13).
 
 # Repositories live anywhere the user points a node or an RPC at, and Craie
-# writes each one's disposable index under `<repo>/.coderadar/`. The network
-# grant is loopback only: embroider's embedding lane and the discovery
-# record's health probe. CodeRadar's optional language-server resolution
+# writes each one's disposable index under `<repo>/.coderadar/`. Craie itself
+# connects over loopback only: embroider's embedding lane and the discovery
+# record's health probe. The GitHub entries are for Create Issue and Create
+# Pull Request, which run the user's `gh` (only when triggered, and only when
+# the repository allows it). CodeRadar's optional language-server resolution
 # lane may start language servers.
 [capabilities]
 fs = ["*"]
-net = ["127.0.0.1", "::1", "localhost"]
+net = ["127.0.0.1", "::1", "localhost", "github.com", "api.github.com"]
 threads = true
 subprocess = true
 
@@ -55,4 +57,9 @@ nodes = [
   "craie.coupling",
   "craie.annotations",
   "craie.history",
+  "craie.pr_brief",
+  "craie.pr_check",
+  "craie.issue_draft",
+  "craie.issue_create",
+  "craie.pr_create",
 ]

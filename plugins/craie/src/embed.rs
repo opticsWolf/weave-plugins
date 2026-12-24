@@ -17,12 +17,15 @@
 //! starts embroider itself: it is optional for this plugin, and models load
 //! on embroider's first request (open admin routes on loopback, D13).
 
+use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, LazyLock, Mutex};
 
 use coderadar::api::{Project, ProjectConfig};
+use core_indexer::graph::GraphConfig;
 use plugin_common::discovery;
 
 use crate::registry::Opened;
@@ -58,6 +61,46 @@ pub fn endpoint_for(base: &str) -> String {
     }
 }
 
+/// The endpoint each root's overlay config added when it was last opened, by
+/// [`core_indexer::engine::root_key`]. Roots opened without an overlay have no
+/// entry.
+static OVERLAID: LazyLock<Mutex<HashMap<String, String>>> = LazyLock::new(Mutex::default);
+
+fn remember_overlay(root: &Path, endpoint: Option<&str>) {
+    let mut overlaid = OVERLAID.lock().unwrap_or_else(|e| e.into_inner());
+    let key = core_indexer::engine::root_key(root);
+    match endpoint {
+        Some(endpoint) => overlaid.insert(key, endpoint.to_string()),
+        None => overlaid.remove(&key),
+    };
+}
+
+/// The configuration *root*'s project runs with, read now, and its cache
+/// fingerprint: `.coderadar.toml` plus the endpoint its overlay added. The
+/// fingerprint has to match the open project's, or the two would keep
+/// replacing each other's `.coderadar/cache/graph.bin`.
+///
+/// A config that does not parse is an error here, not CodeRadar's defaults:
+/// a policy check must not pass because its rules could not be read.
+pub fn effective_config(root: &Path) -> Result<(Arc<GraphConfig>, [u8; 32]), String> {
+    let loaded = core_indexer::config_activation::load_root_config(root)?;
+    if let Some(error) = loaded.error {
+        return Err(format!("InvalidRequest: {error}"));
+    }
+    let overlay = OVERLAID
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .get(&core_indexer::engine::root_key(root))
+        .cloned();
+    let (Some(endpoint), None) = (overlay, &loaded.config.embedding.endpoint_url) else {
+        return Ok((loaded.config, loaded.fingerprint));
+    };
+    let mut config = GraphConfig::clone(&loaded.config);
+    config.embedding.endpoint_url = Some(endpoint);
+    let json = core_indexer::config_activation::json_for_config(&config);
+    Ok((Arc::new(config), core_indexer::cache::config_fingerprint_for(&json)))
+}
+
 /// Open *root*, with the embroider lane when a host is running.
 pub fn open_project(root: &Path) -> Result<Opened, String> {
     let (config, endpoint) = match embroider_url() {
@@ -69,6 +112,7 @@ pub fn open_project(root: &Path) -> Result<Opened, String> {
         },
         None => (ProjectConfig::default(), configured_endpoint(root)),
     };
+    remember_overlay(root, config.config_file.as_ref().and(endpoint.as_deref()));
     let project = Project::open(root, config)?;
     Ok(Opened { project, embedding_endpoint: endpoint })
 }
@@ -206,6 +250,37 @@ mod tests {
             .unwrap()
             .is_none());
         assert_eq!(configured_endpoint(root.path()).as_deref(), Some("http://elsewhere/v1"));
+    }
+
+    #[test]
+    fn effective_config_matches_the_open_engine_with_and_without_an_overlay() {
+        use core_indexer::engine::Engine;
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        std::fs::write(root.join(".coderadar.toml"), "[pr.check]\nmode = \"fail\"\n").unwrap();
+
+        let engine = Engine::open(root, None, false).unwrap();
+        let (config, fingerprint) = effective_config(root).unwrap();
+        assert_eq!(fingerprint, engine.config_fingerprint());
+        assert_eq!(config.pr.check.mode, "fail");
+
+        let (file, endpoint) =
+            overlay_config_in(&root.join("state"), root, "http://127.0.0.1:9/v1").unwrap().expect("overlay");
+        remember_overlay(root, Some(&endpoint));
+        let overlaid = Engine::open(root, Some(&file), false).unwrap();
+        assert_ne!(overlaid.config_fingerprint(), engine.config_fingerprint());
+        let (config, fingerprint) = effective_config(root).unwrap();
+        assert_eq!(fingerprint, overlaid.config_fingerprint());
+        assert_eq!(config.pr.check.mode, "fail");
+        remember_overlay(root, None);
+    }
+
+    #[test]
+    fn effective_config_refuses_a_config_that_does_not_parse() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join(".coderadar.toml"), "[pr.check\n").unwrap();
+        let err = effective_config(dir.path()).unwrap_err();
+        assert!(err.starts_with("InvalidRequest:"), "{err}");
     }
 
     #[test]

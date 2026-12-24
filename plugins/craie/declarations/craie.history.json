@@ -45,21 +45,21 @@
         "type": "dict",
         "required": false,
         "shape_hint": "the handle a Craie Project node outputs",
-        "description": "The project to query; empty means the root control names it."
+        "description": "From a Craie Project node. Without it, set Project root."
       },
       {
         "name": "file",
         "type": "string",
         "fallback": "control:file",
         "shape_hint": "a path such as src/main.rs",
-        "description": "The file, relative to the project root."
+        "description": "The file to read, as a path from the project root, such as src/main.rs."
       }
     ],
     "outputs": [
       {
         "name": "result",
         "type": "json",
-        "description": "CodeRadar's report, exactly as the craie.* RPC returns it."
+        "description": "The file's history, or one blame row per group of lines."
       }
     ]
   },
@@ -68,7 +68,7 @@
       "kind": "path",
       "name": "root",
       "label": "Project root",
-      "description": "The repository to query when no project handle is wired.",
+      "description": "The repository's folder, used when no project is wired in.",
       "role": "INTERNAL",
       "datatype": "dirpath",
       "default": "",
@@ -78,7 +78,7 @@
       "kind": "text",
       "name": "file",
       "label": "File",
-      "description": "The file, relative to the project root.",
+      "description": "The file to read, as a path from the project root, such as src/main.rs.",
       "role": "BIDIRECTIONAL",
       "datatype": "string",
       "default": ""
@@ -87,7 +87,7 @@
       "kind": "choice",
       "name": "view",
       "label": "View",
-      "description": "What to read.",
+      "description": "Read the file's past versions, or who last changed each line.",
       "role": "INTERNAL",
       "datatype": "string",
       "default": "history",
@@ -108,7 +108,7 @@
       "kind": "display",
       "name": "status",
       "label": "Status",
-      "description": "What the last compute returned.",
+      "description": "What the last run read, and from which project.",
       "role": "DISPLAY",
       "datatype": "string",
       "persisted": false,

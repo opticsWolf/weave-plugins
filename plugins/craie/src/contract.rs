@@ -94,6 +94,9 @@ fn param_enum(method_name: &str, field: &str) -> Option<&'static [&'static str]>
         ("craie.traverse", "direction") => Some(&["both", "upstream", "downstream", "in", "out"]),
         ("craie.smells", "strictness") => Some(&["normal", "strict", "loose"]),
         ("craie.cycles", "level") => Some(&["file", "function", "type"]),
+        ("craie.pr_brief" | "craie.pr_check" | "craie.issue_draft" | "craie.issue_from_diff", "format") => {
+            Some(&crate::workflow::FORMATS)
+        }
         _ => None,
     }
 }
@@ -198,6 +201,7 @@ pub fn try_generate() -> Result<Json, String> {
             "read": "Runs concurrently with every other call on the project.",
             "write": "Serialized per project with other writes and reindexes; never blocks reads.",
             "reindex": "Serialized like write, on a tracked worker; reports progress (serve mode) and returns -32800 promptly when cancelled. A cancel before the worker acquires the write lock skips the build; once CodeRadar starts building (or computing embeddings), the background worker finishes and publishes atomically under its write lock and is joined within the shutdown budget.",
+            "publish": "Can post outside the machine (GitHub filing through gh); takes no lock, so it blocks nothing. A cancel before the call starts posting stops it; one after does not.",
             "meta": "Touches no project.",
         },
         "errors": {

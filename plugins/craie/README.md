@@ -14,8 +14,8 @@
 
 Craie brings [CodeRadar](https://github.com/opticsWolf/CodeRadar)'s code
 intelligence to Weave: symbol search, call graphs, blast radius, code smells,
-dead code, clones, cycles and Git history, as nodes on the canvas and as
-`craie.*` RPC methods. The package and the binary are both named `craie`.
+dead code, clones, cycles, Git history, and pull request and issue reports, as
+nodes on the canvas and as `craie.*` RPC methods. The package and the binary are both named `craie`.
 
 Craie links no ONNX Runtime. Keyword search, the reports and the code changes
 work on their own; only semantic search needs a running
@@ -77,10 +77,67 @@ other nodes, or name the repository in each node's `root` control.
 | `craie.coupling` | Coupling | Hub functions and types coupled to many others |
 | `craie.annotations` | Code Annotations | Annotations, comments and unchecked task items |
 | `craie.history` | Code History | One file's Git history or per-line blame |
+| `craie.pr_brief` | PR Brief | What a branch changes, as Markdown for a pull request |
+| `craie.pr_check` | PR Check | Check a branch against the repository's `[pr.check]` rules |
+| `craie.issue_draft` | Issue Draft | Draft an issue about named code, a stack trace or PR Check's findings |
+| `craie.issue_create` | Create Issue | File that issue on GitHub, or preview it |
+| `craie.pr_create` | Create Pull Request | Open a pull request on GitHub, or preview it |
 
 Nodes and RPC methods share one method table, so both return the same results.
 The declarations are in `declarations/`. The node kinds never change your
-source files.
+source files. Only Create Issue and Create Pull Request can post anything.
+
+## Pull requests and issues
+
+PR Brief, PR Check and Issue Draft work offline from the Git history. They
+write text and never post anything. Each compares `base` (`main` or `master`
+when empty) with `head` (the current commit when empty), or with the files on
+disk when **Include uncommitted** is on. Authors are listed by name; only the
+RPC methods can add email addresses, with `"include_emails": true`.
+
+PR Check follows the rules in the repository's own `.coderadar.toml`. These
+are the defaults:
+
+```toml
+[pr.check]
+mode = "warn"                     # or "fail"
+max_new_unresolved = 0
+allow_public_breaks = false
+blast_radius_warn_threshold = 5.0 # 0 turns this rule off
+forbid_new_cycles = true
+```
+
+The file is read on every check, so changes apply at once. If it can't be
+read, the check fails with an error instead of passing.
+
+## Posting to GitHub
+
+Create Issue and Create Pull Request (`craie.issue_create` and
+`craie.pr_create`) post through your own [GitHub CLI](https://cli.github.com)
+(`gh`). Both start with a dry run, which shows what would be posted and posts
+nothing. To post:
+
+1. Install `gh` and sign in with `gh auth login`.
+2. Allow it in the repository's `.coderadar.toml`:
+
+   ```toml
+   [github]
+   allow_create = true
+   # repo = "owner/name"   # only if the Git remote is not the right place
+   ```
+
+3. For a pull request, push the branch yourself. Craie never pushes.
+4. Turn **Dry run** off, or pass `"dry_run": false`, and run it.
+
+The two nodes run only when you trigger them. Opening a graph or changing a
+value upstream posts nothing.
+
+Your own `body` goes above the generated draft or brief, which is always
+added. Wiring Issue Draft's or PR Brief's Markdown into `body` therefore
+repeats that text. @names in your own text notify those people.
+
+Filing is refused when an open issue already has the same title, unless you
+turn on **Allow duplicate**.
 
 ## RPC methods
 
@@ -91,13 +148,18 @@ source files.
 | Reports | `craie.smells`, `craie.dead_code`, `craie.clones`, `craie.scaffolding`, `craie.cycles`, `craie.coupling` |
 | Notes | `craie.annotations`, `craie.comments`, `craie.annotation_history`, `craie.comment_history`, `craie.open_items` |
 | History | `craie.history`, `craie.blame`, `craie.as_of`, `craie.changes_between` |
+| Git | `craie.head`, `craie.is_clean`, `craie.diff`, `craie.branches` |
+| Pull requests and issues | `craie.pr_brief`, `craie.pr_check`, `craie.issue_draft`, `craie.issue_from_diff`, `craie.issue_create`, `craie.pr_create` |
 | Index | `craie.status`, `craie.reindex`, `craie.compute_embeddings`, `craie.update_file` |
 | Code changes | `craie.replace_body`, `craie.update_signature`, `craie.rename`, `craie.create_entity` |
 | Service | `craie.ping`, `craie.methods`, `craie.projects` |
 
 The four code changes only return a plan unless you pass `"dry_run": false`.
-Reads run at the same time; changes and reindexes to one project take turns
-and don't block reads. The full contract, with every parameter, is
+The two filing methods are also dry runs unless you pass `"dry_run": false`.
+The other pull request and issue methods return Markdown with
+`"format": "markdown"`. Reads run at the same time; changes and reindexes to
+one project take turns and don't block reads. Filing waits for nothing and
+blocks nothing, even while it talks to GitHub. The full contract, with every parameter, is
 [`contract/craie-rpc-1.json`](contract/craie-rpc-1.json).
 
 ## Index and settings

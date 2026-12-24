@@ -9,7 +9,7 @@
     "class": "Craie",
     "subclass": "Quality",
     "summary": "Report entities nothing reaches, as a table.",
-    "description": "Lists functions, methods and classes with no live callers above a confidence threshold. Test-only reachability counts as dead unless included.",
+    "description": "Lists functions, methods and classes with no live callers above a confidence threshold. Code that only tests use is left out unless you include it.",
     "tags": [
       "craie",
       "code",
@@ -43,19 +43,19 @@
         "type": "dict",
         "required": false,
         "shape_hint": "the handle a Craie Project node outputs",
-        "description": "The project to query; empty means the root control names it."
+        "description": "From a Craie Project node. Without it, set Project root."
       }
     ],
     "outputs": [
       {
         "name": "rows",
         "type": "list",
-        "description": "CodeRadar's rows, exactly as the craie.* RPC returns them."
+        "description": "One row per piece of code that seems unused, with how certain that is."
       },
       {
         "name": "count",
         "type": "int",
-        "description": "How many rows came back."
+        "description": "How many findings came back."
       }
     ]
   },
@@ -64,7 +64,7 @@
       "kind": "path",
       "name": "root",
       "label": "Project root",
-      "description": "The repository to query when no project handle is wired.",
+      "description": "The repository's folder, used when no project is wired in.",
       "role": "INTERNAL",
       "datatype": "dirpath",
       "default": "",
@@ -74,7 +74,7 @@
       "kind": "float",
       "name": "min_confidence",
       "label": "Min confidence",
-      "description": "Only findings at least this confident.",
+      "description": "Leave out findings less certain than this, from 0 to 1.",
       "role": "INTERNAL",
       "datatype": "float",
       "default": 0.6,
@@ -86,7 +86,7 @@
       "kind": "bool",
       "name": "include_test_reachable",
       "label": "Include test-only",
-      "description": "Treat code reached only from tests as dead.",
+      "description": "Also report code that only tests use.",
       "role": "INTERNAL",
       "datatype": "bool",
       "default": false
@@ -95,7 +95,7 @@
       "kind": "int",
       "name": "max_findings",
       "label": "Max findings",
-      "description": "How many findings to return.",
+      "description": "Return at most this many findings.",
       "role": "INTERNAL",
       "datatype": "int",
       "default": 100,
@@ -107,7 +107,7 @@
       "kind": "display",
       "name": "status",
       "label": "Status",
-      "description": "What the last compute returned.",
+      "description": "How many findings the last run returned, and in which project.",
       "role": "DISPLAY",
       "datatype": "string",
       "persisted": false,

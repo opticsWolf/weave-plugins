@@ -9,7 +9,7 @@
     "class": "Craie",
     "subclass": "Project",
     "summary": "Load one repository into Craie and report its index status and freshness.",
-    "description": "Resident: holds one repository's CodeRadar project loaded in the Craie service and outputs a project handle for the other Craie nodes. Choose a reindex mode to refresh or rebuild the index on compute; a reindex runs detached and reports progress. Updates only the disposable .coderadar/cache/ index and never modifies user source files.",
+    "description": "Keeps one repository loaded and passes it to the other Craie nodes. Choose a Reindex mode to refresh or rebuild the index when the node runs; progress is shown while it works. It only writes the index under .coderadar/cache/, never your source files.",
     "tags": [
       "craie",
       "coderadar",
@@ -46,19 +46,19 @@
         "type": "dirpath",
         "fallback": "control:root",
         "shape_hint": "the repository directory",
-        "description": "The repository to load."
+        "description": "The folder of the repository to load."
       }
     ],
     "outputs": [
       {
         "name": "project",
         "type": "dict",
-        "description": "The project handle: root, index status and the last reindex report."
+        "description": "Wire this into other Craie nodes. It holds the folder, the index status and the last reindex report."
       },
       {
         "name": "status",
         "type": "json",
-        "description": "CodeRadar's index and store status."
+        "description": "The state of the index: what it holds and whether it is up to date."
       }
     ]
   },
@@ -67,7 +67,7 @@
       "kind": "path",
       "name": "root",
       "label": "Project root",
-      "description": "The repository to query when no project handle is wired.",
+      "description": "The folder of the repository to load.",
       "role": "BIDIRECTIONAL",
       "datatype": "dirpath",
       "default": "",
@@ -77,7 +77,7 @@
       "kind": "choice",
       "name": "reindex",
       "label": "Reindex",
-      "description": "Whether a compute refreshes the index first.",
+      "description": "Whether to update the index before reporting on it.",
       "role": "INTERNAL",
       "datatype": "string",
       "default": "none",
@@ -103,7 +103,7 @@
       "kind": "display",
       "name": "message",
       "label": "Status",
-      "description": "What the last compute returned.",
+      "description": "Which folder is loaded, and whether it was reindexed.",
       "role": "DISPLAY",
       "datatype": "string",
       "persisted": false,

@@ -11,6 +11,8 @@
 //!
 //! Reads run concurrently on one project. Mutations and reindexes take the
 //! project's write lock, so they serialize per project and never block a read.
+//! GitHub filing takes no lock: it changes no source file or graph, and `gh`
+//! can be slow on the network, which must not hold up a reindex or a mutation.
 //! `craie.reindex` runs on a worker that holds its own project handle: the
 //! call reports progress and returns as soon as it is cancelled (`rpc_cancel`
 //! or `$/cancelRequest`). A cancel that arrives while the reindex is still
@@ -28,15 +30,17 @@ use coderadar::api::{
     AffectedParams, AnnotationHistoryParams, AnnotationsOnParams, AsOfParams, CalleesParams, CallersParams,
     ChangesBetweenParams, CommentHistoryParams, CommentsOnParams, ComputeEmbeddingsParams, CouplingParams,
     CreateEntityParams, CyclesParams, DeadCodeParams, DiagnoseParams, EmbeddingQuery, ExploreParams,
-    FindClonesParams, FindScaffoldingParams, GetSmellsParams, ModuleChildrenParams, NodeParams,
-    OpenItemsParams, Project, QueryParams, ReindexParams, RenameParams, ReplaceBodyParams, ResolveParams,
-    SearchHybridParams, SearchParams, SearchSimilarParams, StatusParams, TraverseParams, UpdateFileParams,
-    UpdateSignatureParams,
+    FindClonesParams, FindScaffoldingParams, GetSmellsParams, GitBranchesParams, GitDiffParams,
+    GitHeadParams, GitIsCleanParams, IssueCreateParams, IssueDraftParams, IssueFromDiffParams,
+    ModuleChildrenParams, NodeParams, OpenItemsParams, PrBriefParams, PrCheckParams, PrCreateParams, Project,
+    QueryParams, ReindexParams, RenameParams, ReplaceBodyParams, ResolveParams, SearchHybridParams,
+    SearchParams, SearchSimilarParams, StatusParams, TraverseParams, UpdateFileParams, UpdateSignatureParams,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value as Json};
 
 use crate::registry::{self, Registry};
+use crate::workflow::{self, WorkflowParams};
 
 /// JSON-RPC: unknown method.
 pub const METHOD_NOT_FOUND: i64 = -32601;
@@ -58,6 +62,8 @@ pub enum Access {
     Write,
     /// Takes the write lock on a cancellable worker with progress.
     Reindex,
+    /// Can post outside the machine (GitHub filing); takes no lock.
+    Publish,
     /// Touches no project (`craie.ping`, `craie.methods`, `craie.projects`).
     Meta,
 }
@@ -68,6 +74,7 @@ impl Access {
             Access::Read => "read",
             Access::Write => "write",
             Access::Reindex => "reindex",
+            Access::Publish => "publish",
             Access::Meta => "meta",
         }
     }
@@ -186,6 +193,46 @@ macro_rules! api {
                 let params: $params = decode(params)?;
                 project.$method(params).map(encode)
             },
+            check: |params| decode::<$params>(params).map(|_| ()),
+        }
+    };
+}
+
+/// A PR or issue report: CodeRadar's options plus `format`, run with the
+/// project's own configuration (see [`crate::workflow`]).
+macro_rules! workflow {
+    ($name:literal, $function:ident, $params:ty, $summary:literal,
+     hints = [$(($field:literal, $ty:literal)),*]) => {
+        Method {
+            name: $name,
+            api: concat!("core_indexer::workflow::build_", stringify!($function), "_with_config"),
+            access: Access::Read,
+            shape: Shape::Row,
+            summary: $summary,
+            defaults: || encode(WorkflowParams::<$params>::default()),
+            hints: &[$(($field, $ty)),*],
+            required: &[],
+            call: |project, params| workflow::$function(project, decode(params)?),
+            check: |params| decode::<WorkflowParams<$params>>(params).map(|_| ()),
+        }
+    };
+}
+
+/// GitHub filing: CodeRadar's options (`dry_run` defaults to true), run with
+/// the project's own configuration (see [`crate::workflow`]).
+macro_rules! filing {
+    ($name:literal, $function:ident, $builder:literal, $params:ty, $summary:literal,
+     hints = [$(($field:literal, $ty:literal)),*]) => {
+        Method {
+            name: $name,
+            api: concat!("core_indexer::workflow::", $builder),
+            access: Access::Publish,
+            shape: Shape::Row,
+            summary: $summary,
+            defaults: || encode(<$params>::default()),
+            hints: &[$(($field, $ty)),*],
+            required: &[],
+            call: |project, params| workflow::$function(project, decode(params)?),
             check: |params| decode::<$params>(params).map(|_| ()),
         }
     };
@@ -458,6 +505,86 @@ static METHODS: LazyLock<Vec<Method>> = LazyLock::new(|| {
             required = ["t1", "t2"],
             hints = [("scope", "string")]
         ),
+        // ── Git reads ────────────────────────────────────────────────────
+        api!("craie.head", Read, Row, head, GitHeadParams, "The checked-out branch and commit."),
+        api!(
+            "craie.is_clean",
+            Read,
+            Row,
+            is_clean,
+            GitIsCleanParams,
+            "Whether the working tree is clean, with its changed files."
+        ),
+        api!(
+            "craie.diff",
+            Read,
+            Row,
+            diff,
+            GitDiffParams,
+            "Files changed between two revisions.",
+            hints = [("old", "string"), ("new", "string")]
+        ),
+        api!(
+            "craie.branches",
+            Read,
+            Rows,
+            branches,
+            GitBranchesParams,
+            "Local and remote-tracking branches, compared with a parent branch.",
+            hints = [("parent_ref", "string")]
+        ),
+        // ── Pull requests and issues (offline; format markdown renders the report) ──
+        workflow!(
+            "craie.pr_brief",
+            pr_brief,
+            PrBriefParams,
+            "What a branch changes: entities, public API, blast radius, call graph and suggested reviewers.",
+            hints = [("base", "string"), ("head", "string"), ("exclude_authors", "array<string>")]
+        ),
+        workflow!(
+            "craie.pr_check",
+            pr_check,
+            PrCheckParams,
+            "Check a branch against the repository's [pr.check] rules.",
+            hints = [("base", "string"), ("head", "string")]
+        ),
+        workflow!(
+            "craie.issue_draft",
+            issue_draft,
+            IssueDraftParams,
+            "Draft an issue about symbols, file lines, paths or a stack trace; needs at least one of them.",
+            hints = [
+                ("symbols", "array<string>"),
+                ("at", "array<string>"),
+                ("paths", "array<string>"),
+                ("trace", "string"),
+                ("exclude_authors", "array<string>")
+            ]
+        ),
+        workflow!(
+            "craie.issue_from_diff",
+            issue_from_diff,
+            IssueFromDiffParams,
+            "One issue draft per craie.pr_check finding; draft takes craie.issue_draft's options.",
+            hints = [("base", "string"), ("head", "string")]
+        ),
+        // ── GitHub filing (dry_run defaults to true; runs the user's gh) ──
+        filing!(
+            "craie.issue_create",
+            issue_create,
+            "create_issue_with_config",
+            IssueCreateParams,
+            "File an issue on GitHub through the user's gh; draft takes craie.issue_draft's options and needs a target. A dry run unless dry_run is false, which posts publicly and needs [github] allow_create in the project's .coderadar.toml.",
+            hints = [("title", "string"), ("body", "string"), ("labels", "array<string>"), ("repo", "string")]
+        ),
+        filing!(
+            "craie.pr_create",
+            pr_create,
+            "create_pr_with_config",
+            PrCreateParams,
+            "Open a pull request on GitHub through the user's gh, with the PR brief as its description; brief takes craie.pr_brief's options. A dry run unless dry_run is false, which posts publicly, needs [github] allow_create and an already pushed branch.",
+            hints = [("title", "string"), ("body", "string"), ("labels", "array<string>"), ("repo", "string")]
+        ),
         // ── Index ────────────────────────────────────────────────────────
         api!("craie.status", Read, Row, status, StatusParams, "Index and store status for the project."),
         api!(
@@ -652,6 +779,14 @@ pub fn dispatch(
     let handle = registry.acquire(&root).map_err(api_error)?;
     match method.access {
         Access::Read | Access::Meta => (method.call)(handle.project(), params).map_err(api_error),
+        Access::Publish => {
+            // Opening the project can take a while: a call cancelled in the
+            // meantime must not post. Once `gh` runs it cannot be stopped.
+            if host.cancelled() {
+                return Err(cancelled(name));
+            }
+            (method.call)(handle.project(), params).map_err(api_error)
+        }
         Access::Write => {
             let _write = handle.write();
             if host.cancelled() {
@@ -759,6 +894,12 @@ mod tests {
             "craie.open_items",
             "craie.history",
             "craie.blame",
+            "craie.pr_brief",
+            "craie.pr_check",
+            "craie.issue_draft",
+            "craie.issue_from_diff",
+            "craie.issue_create",
+            "craie.pr_create",
             "craie.status",
             "craie.reindex",
             "craie.replace_body",
@@ -778,6 +919,16 @@ mod tests {
                 assert_eq!(dry_run, &json!(true), "{}", method.name);
                 assert!(defaults.get("session_id").is_some(), "{} takes session_id", method.name);
             }
+        }
+    }
+
+    #[test]
+    fn filing_defaults_to_dry_run() {
+        let filing: Vec<&str> =
+            methods().iter().filter(|m| m.access == Access::Publish).map(|m| m.name).collect();
+        assert_eq!(filing, ["craie.issue_create", "craie.pr_create"]);
+        for name in filing {
+            assert_eq!((method(name).unwrap().defaults)()["dry_run"], json!(true), "{name}");
         }
     }
 

@@ -9,7 +9,7 @@
     "class": "Craie",
     "subclass": "Structure",
     "summary": "Report function hubs and per-type coupling.",
-    "description": "Lists functions with high fan-out and complexity, and types coupled to many others. Replaces the hub half of Weave's spaghetti report.",
+    "description": "Lists functions that call many others or are complex (those that are both are marked as hubs), and how tightly each class is connected. Replaces the hub half of Weave's spaghetti report.",
     "tags": [
       "craie",
       "code",
@@ -45,19 +45,19 @@
         "type": "dict",
         "required": false,
         "shape_hint": "the handle a Craie Project node outputs",
-        "description": "The project to query; empty means the root control names it."
+        "description": "From a Craie Project node. Without it, set Project root."
       }
     ],
     "outputs": [
       {
         "name": "rows",
         "type": "list",
-        "description": "CodeRadar's rows, exactly as the craie.* RPC returns them."
+        "description": "One row per listed function, then one per class."
       },
       {
         "name": "count",
         "type": "int",
-        "description": "How many rows came back."
+        "description": "How many function and class rows came back."
       }
     ]
   },
@@ -66,7 +66,7 @@
       "kind": "path",
       "name": "root",
       "label": "Project root",
-      "description": "The repository to query when no project handle is wired.",
+      "description": "The repository's folder, used when no project is wired in.",
       "role": "INTERNAL",
       "datatype": "dirpath",
       "default": "",
@@ -76,7 +76,7 @@
       "kind": "int",
       "name": "min_fanout",
       "label": "Min fan-out",
-      "description": "Smallest fan-out reported as a hub.",
+      "description": "List functions that call at least this many others. A function that also reaches Min complexity is marked as a hub.",
       "role": "INTERNAL",
       "datatype": "int",
       "default": 12,
@@ -88,7 +88,7 @@
       "kind": "int",
       "name": "min_complexity",
       "label": "Min complexity",
-      "description": "Smallest complexity reported as a hub.",
+      "description": "List functions at least this complex (cyclomatic complexity: roughly, the number of paths through it).",
       "role": "INTERNAL",
       "datatype": "int",
       "default": 8,
@@ -100,7 +100,7 @@
       "kind": "text",
       "name": "types",
       "label": "Types",
-      "description": "Only these types (comma-separated); empty for all.",
+      "description": "Limit the class rows to these class names, separated by commas. Empty shows all classes; function rows are not affected.",
       "role": "INTERNAL",
       "datatype": "string",
       "default": ""
@@ -109,7 +109,7 @@
       "kind": "display",
       "name": "status",
       "label": "Status",
-      "description": "What the last compute returned.",
+      "description": "How many rows the last run found, and in which project.",
       "role": "DISPLAY",
       "datatype": "string",
       "persisted": false,

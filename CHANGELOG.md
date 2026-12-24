@@ -7,10 +7,28 @@ described in `RELEASING.md`.
 
 ### Craie
 
-- Updated CodeRadar from 0.19.0 to 0.20.1. The nodes and `craie.*` methods are
-  unchanged. If you turn on language servers, CodeRadar now also supports
-  C and C++, and finds definitions on Windows when the project path
-  uses short folder names.
+- Five new nodes. Three work offline and never post anything: **PR Brief**
+  summarises what a branch changes, **PR Check** tests it against the
+  repository's `[pr.check]` rules, and **Issue Draft** writes an issue about
+  named code, a stack trace or PR Check's findings.
+- The other two can post to GitHub: **Create Issue** and **Create Pull
+  Request**. They run only when you trigger them, and start as a dry run.
+  Posting needs `allow_create = true` under `[github]` in the repository's
+  `.coderadar.toml`, and `gh` installed and signed in. Branches are never
+  pushed.
+- New methods behind them: `craie.pr_brief`, `craie.pr_check`,
+  `craie.issue_draft` and `craie.issue_from_diff`, as JSON or Markdown, and
+  `craie.issue_create` and `craie.pr_create`, which are dry runs unless you
+  pass `"dry_run": false`.
+- New read-only Git methods: `craie.head`, `craie.is_clean`, `craie.diff` and
+  `craie.branches`.
+- The plugin's network permission now includes `github.com` and
+  `api.github.com`, for filing.
+- Clearer help text on every node's settings, inputs and outputs.
+- Updated CodeRadar from 0.19.0 to 0.20.2. The existing nodes and `craie.*`
+  methods behave as before. If you turn on language servers, CodeRadar now
+  also supports C and C++, and finds definitions on Windows when the project
+  path uses short folder names.
 
 ## 2026-12-23 — Craie 0.1.1
 

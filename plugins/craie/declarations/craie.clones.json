@@ -44,19 +44,19 @@
         "type": "dict",
         "required": false,
         "shape_hint": "the handle a Craie Project node outputs",
-        "description": "The project to query; empty means the root control names it."
+        "description": "From a Craie Project node. Without it, set Project root."
       }
     ],
     "outputs": [
       {
         "name": "rows",
         "type": "list",
-        "description": "CodeRadar's rows, exactly as the craie.* RPC returns them."
+        "description": "One row per group of duplicated code."
       },
       {
         "name": "count",
         "type": "int",
-        "description": "How many rows came back."
+        "description": "How many groups of duplicates were found."
       }
     ]
   },
@@ -65,7 +65,7 @@
       "kind": "path",
       "name": "root",
       "label": "Project root",
-      "description": "The repository to query when no project handle is wired.",
+      "description": "The repository's folder, used when no project is wired in.",
       "role": "INTERNAL",
       "datatype": "dirpath",
       "default": "",
@@ -75,7 +75,7 @@
       "kind": "int",
       "name": "min_lines",
       "label": "Min lines",
-      "description": "Smallest block counted as a clone.",
+      "description": "Ignore duplicated blocks shorter than this many lines.",
       "role": "INTERNAL",
       "datatype": "int",
       "default": 10,
@@ -87,7 +87,7 @@
       "kind": "float",
       "name": "min_similarity",
       "label": "Min similarity",
-      "description": "Smallest similarity counted as a clone.",
+      "description": "How alike two blocks must be, from 0 to 1. 1 means identical.",
       "role": "INTERNAL",
       "datatype": "float",
       "default": 0.8,
@@ -99,7 +99,7 @@
       "kind": "int",
       "name": "max_groups",
       "label": "Max groups",
-      "description": "How many clone groups to return.",
+      "description": "Return at most this many groups of duplicates.",
       "role": "INTERNAL",
       "datatype": "int",
       "default": 100,
@@ -111,7 +111,7 @@
       "kind": "display",
       "name": "status",
       "label": "Status",
-      "description": "What the last compute returned.",
+      "description": "How many groups the last run found, and in which project.",
       "role": "DISPLAY",
       "datatype": "string",
       "persisted": false,

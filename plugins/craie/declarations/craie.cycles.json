@@ -44,19 +44,19 @@
         "type": "dict",
         "required": false,
         "shape_hint": "the handle a Craie Project node outputs",
-        "description": "The project to query; empty means the root control names it."
+        "description": "From a Craie Project node. Without it, set Project root."
       }
     ],
     "outputs": [
       {
         "name": "rows",
         "type": "list",
-        "description": "CodeRadar's rows, exactly as the craie.* RPC returns them."
+        "description": "One row per cycle, with its members."
       },
       {
         "name": "count",
         "type": "int",
-        "description": "How many rows came back."
+        "description": "How many cycles were found."
       }
     ]
   },
@@ -65,7 +65,7 @@
       "kind": "path",
       "name": "root",
       "label": "Project root",
-      "description": "The repository to query when no project handle is wired.",
+      "description": "The repository's folder, used when no project is wired in.",
       "role": "INTERNAL",
       "datatype": "dirpath",
       "default": "",
@@ -75,7 +75,7 @@
       "kind": "choice",
       "name": "level",
       "label": "Level",
-      "description": "What a cycle's members are.",
+      "description": "Look for loops between files, functions or types.",
       "role": "INTERNAL",
       "datatype": "string",
       "default": "file",
@@ -101,7 +101,7 @@
       "kind": "int",
       "name": "min_size",
       "label": "Min size",
-      "description": "Smallest cycle to report.",
+      "description": "Ignore cycles with fewer members than this.",
       "role": "INTERNAL",
       "datatype": "int",
       "default": 2,
@@ -113,7 +113,7 @@
       "kind": "display",
       "name": "status",
       "label": "Status",
-      "description": "What the last compute returned.",
+      "description": "How many cycles the last run found, and in which project.",
       "role": "DISPLAY",
       "datatype": "string",
       "persisted": false,

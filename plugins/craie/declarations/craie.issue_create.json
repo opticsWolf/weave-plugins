@@ -1,0 +1,248 @@
+{
+  "format": "weave-declaration-2",
+  "kind": "craie.issue_create",
+  "module": "craie",
+  "language": "rust",
+  "provider": "process",
+  "meta": {
+    "name": "Create Issue",
+    "class": "Craie",
+    "subclass": "Review",
+    "summary": "File an issue on GitHub, or preview it with a dry run.",
+    "description": "Files an issue about the code or stack trace you name, through your own GitHub CLI (gh). Runs only when you trigger it. Dry run is on by default and posts nothing. Posting needs allow_create = true under [github] in the repository's .coderadar.toml, and gh installed and signed in.",
+    "tags": [
+      "craie",
+      "code",
+      "git",
+      "github",
+      "issue",
+      "bug"
+    ],
+    "aliases": [
+      "issue_create",
+      "create_issue",
+      "file_issue",
+      "github_issue"
+    ],
+    "icon": "message-plus",
+    "title": "Create Issue",
+    "version": 1
+  },
+  "execution": "threaded_manual",
+  "effects": {
+    "reads": [
+      "fs"
+    ],
+    "writes": [
+      "net"
+    ],
+    "net": true,
+    "deterministic": false,
+    "cost": "expensive"
+  },
+  "capabilities": [
+    "fs",
+    "net",
+    "subprocess",
+    "threads"
+  ],
+  "ports": {
+    "inputs": [
+      {
+        "name": "project",
+        "type": "dict",
+        "required": false,
+        "shape_hint": "the handle a Craie Project node outputs",
+        "description": "The project the issue is about. Without it, set Project root."
+      },
+      {
+        "name": "title",
+        "type": "string",
+        "fallback": "control:title",
+        "shape_hint": "one line of text",
+        "description": "The issue's title. Empty uses the draft's own title."
+      },
+      {
+        "name": "body",
+        "type": "string",
+        "fallback": "control:body",
+        "shape_hint": "Markdown",
+        "description": "Your own text, placed above the generated draft. The draft is always added, so wiring Issue Draft's Markdown here repeats it."
+      },
+      {
+        "name": "symbols",
+        "type": "string",
+        "fallback": "control:symbols",
+        "shape_hint": "a comma-separated list",
+        "description": "Functions or classes the issue is about: entity ids or unique names, separated by commas."
+      },
+      {
+        "name": "at",
+        "type": "string",
+        "fallback": "control:at",
+        "shape_hint": "src/main.rs:42",
+        "description": "Code positions the issue is about, as file:line or file:line:column, separated by commas."
+      },
+      {
+        "name": "paths",
+        "type": "string",
+        "fallback": "control:paths",
+        "shape_hint": "a comma-separated list",
+        "description": "Files the issue is about, relative to the project root, separated by commas."
+      },
+      {
+        "name": "trace",
+        "type": "string",
+        "fallback": "control:trace",
+        "shape_hint": "a pasted stack trace",
+        "description": "A stack trace the issue is about; its frames are matched to the project's code."
+      },
+      {
+        "name": "exec_in",
+        "type": "exec",
+        "required": false,
+        "shape_hint": "a trigger",
+        "description": "Wire a trigger here to run the node. With Dry run off, this files the issue."
+      }
+    ],
+    "outputs": [
+      {
+        "name": "url",
+        "type": "string",
+        "description": "The new issue's web address. Empty on a dry run."
+      },
+      {
+        "name": "created",
+        "type": "bool",
+        "description": "True when the issue was filed, false on a dry run."
+      },
+      {
+        "name": "markdown",
+        "type": "string",
+        "description": "The issue's description as Markdown, as filed or as it would be filed."
+      },
+      {
+        "name": "result",
+        "type": "json",
+        "description": "The full report: repository, title, description, labels, address and warnings."
+      }
+    ]
+  },
+  "controls": [
+    {
+      "kind": "path",
+      "name": "root",
+      "label": "Project root",
+      "description": "The repository's folder, used when no project is wired in.",
+      "role": "INTERNAL",
+      "datatype": "dirpath",
+      "default": "",
+      "mode": "folder"
+    },
+    {
+      "kind": "text",
+      "name": "title",
+      "label": "Title",
+      "description": "The issue's title, on one line. Empty uses the draft's own title.",
+      "role": "BIDIRECTIONAL",
+      "datatype": "string",
+      "default": ""
+    },
+    {
+      "kind": "text",
+      "name": "body",
+      "label": "Your text",
+      "description": "Your own text, placed above the generated draft. @names you write here notify those people; names in the generated part do not.",
+      "role": "BIDIRECTIONAL",
+      "datatype": "string",
+      "default": "",
+      "multiline": true
+    },
+    {
+      "kind": "text",
+      "name": "symbols",
+      "label": "Symbols",
+      "description": "Functions or classes the issue is about, separated by commas. Give at least one of Symbols, Positions, Files or Stack trace.",
+      "role": "BIDIRECTIONAL",
+      "datatype": "string",
+      "default": ""
+    },
+    {
+      "kind": "text",
+      "name": "at",
+      "label": "Positions",
+      "description": "Code positions as file:line or file:line:column, separated by commas.",
+      "role": "BIDIRECTIONAL",
+      "datatype": "string",
+      "default": ""
+    },
+    {
+      "kind": "text",
+      "name": "paths",
+      "label": "Files",
+      "description": "Files relative to the project root, separated by commas.",
+      "role": "BIDIRECTIONAL",
+      "datatype": "string",
+      "default": ""
+    },
+    {
+      "kind": "text",
+      "name": "trace",
+      "label": "Stack trace",
+      "description": "Paste a stack trace; its frames are matched to the project's code.",
+      "role": "BIDIRECTIONAL",
+      "datatype": "string",
+      "default": "",
+      "multiline": true
+    },
+    {
+      "kind": "text",
+      "name": "labels",
+      "label": "Labels",
+      "description": "Labels to set, separated by commas. They must already exist in the GitHub repository.",
+      "role": "INTERNAL",
+      "datatype": "string",
+      "default": ""
+    },
+    {
+      "kind": "text",
+      "name": "repo",
+      "label": "GitHub repository",
+      "description": "Where to file, as owner/name. Empty uses [github] repo from .coderadar.toml, else the Git remote.",
+      "role": "INTERNAL",
+      "datatype": "string",
+      "default": ""
+    },
+    {
+      "kind": "bool",
+      "name": "allow_duplicate",
+      "label": "Allow duplicate",
+      "description": "File even when an open issue already has the same title. Off refuses instead.",
+      "role": "INTERNAL",
+      "datatype": "bool",
+      "default": false
+    },
+    {
+      "kind": "bool",
+      "name": "dry_run",
+      "label": "Dry run",
+      "description": "On: show what would be filed and post nothing. Off: the next run posts the issue publicly on GitHub.",
+      "role": "INTERNAL",
+      "datatype": "bool",
+      "default": true
+    },
+    {
+      "kind": "display",
+      "name": "status",
+      "label": "Status",
+      "description": "Whether the last run was a dry run, filed the issue, or was refused, and why.",
+      "role": "DISPLAY",
+      "datatype": "string",
+      "persisted": false,
+      "default": "—"
+    }
+  ],
+  "state": {
+    "api": 1
+  }
+}

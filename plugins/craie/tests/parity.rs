@@ -83,7 +83,7 @@ fn service_mode_computes_node_kinds() {
     let mut client = NodeClient::start(&fixture.state_dir(), &[]);
     let declarations = client.describe();
     let kinds: Vec<&str> = declarations.iter().filter_map(|d| d["kind"].as_str()).collect();
-    assert_eq!(kinds.len(), 12, "{kinds:?}");
+    assert_eq!(kinds.len(), craie::kinds::KINDS.len(), "{kinds:?}");
     for kind in craie::kinds::KINDS {
         assert!(kinds.contains(&kind), "{kind} not described");
     }

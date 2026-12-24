@@ -1,0 +1,242 @@
+{
+  "format": "weave-declaration-2",
+  "kind": "craie.issue_draft",
+  "module": "craie",
+  "language": "rust",
+  "provider": "process",
+  "meta": {
+    "name": "Issue Draft",
+    "class": "Craie",
+    "subclass": "Review",
+    "summary": "Draft an issue about some code, with its callers, history and owners.",
+    "description": "Writes an issue about the symbols, file lines, files or stack trace you name, or one per PR Check finding. Each draft adds the callers and callees, recent changes, likely owners and the environment. It only writes the text; nothing is posted.",
+    "tags": [
+      "craie",
+      "code",
+      "git",
+      "issue",
+      "bug"
+    ],
+    "aliases": [
+      "issue",
+      "bug_report",
+      "ticket",
+      "stack_trace"
+    ],
+    "icon": "bug",
+    "title": "Issue Draft",
+    "version": 1
+  },
+  "execution": "threaded",
+  "effects": {
+    "reads": [
+      "fs"
+    ],
+    "cost": "expensive"
+  },
+  "capabilities": [
+    "fs",
+    "threads"
+  ],
+  "ports": {
+    "inputs": [
+      {
+        "name": "project",
+        "type": "dict",
+        "required": false,
+        "shape_hint": "the handle a Craie Project node outputs",
+        "description": "From a Craie Project node. Without it, set Project root."
+      },
+      {
+        "name": "symbols",
+        "type": "string",
+        "fallback": "control:symbols",
+        "shape_hint": "a comma-separated list",
+        "description": "Entity ids or unique names, separated by commas."
+      },
+      {
+        "name": "at",
+        "type": "string",
+        "fallback": "control:at",
+        "shape_hint": "src/main.rs:42",
+        "description": "Code positions as file:line or file:line:column, separated by commas."
+      },
+      {
+        "name": "paths",
+        "type": "string",
+        "fallback": "control:paths",
+        "shape_hint": "a comma-separated list",
+        "description": "Files relative to the project root, separated by commas."
+      },
+      {
+        "name": "trace",
+        "type": "string",
+        "fallback": "control:trace",
+        "shape_hint": "a pasted stack trace",
+        "description": "A stack trace; its frames are matched to the project's code."
+      },
+      {
+        "name": "base",
+        "type": "string",
+        "fallback": "control:base",
+        "shape_hint": "a branch, tag or commit",
+        "description": "The revision to compare with; empty means main or master, else the checked-out branch."
+      },
+      {
+        "name": "head",
+        "type": "string",
+        "fallback": "control:head",
+        "shape_hint": "a branch, tag or commit",
+        "description": "The revision to look at; empty means the current commit (HEAD). Leave it empty when including uncommitted changes."
+      }
+    ],
+    "outputs": [
+      {
+        "name": "markdown",
+        "type": "string",
+        "description": "The draft or drafts as Markdown, for an issue's description."
+      },
+      {
+        "name": "count",
+        "type": "int",
+        "description": "How many drafts came back."
+      },
+      {
+        "name": "result",
+        "type": "json",
+        "description": "The full report behind the draft or drafts, as data."
+      }
+    ]
+  },
+  "controls": [
+    {
+      "kind": "path",
+      "name": "root",
+      "label": "Project root",
+      "description": "The repository's folder, used when no project is wired in.",
+      "role": "INTERNAL",
+      "datatype": "dirpath",
+      "default": "",
+      "mode": "folder"
+    },
+    {
+      "kind": "choice",
+      "name": "source",
+      "label": "About",
+      "description": "What to draft issues about.",
+      "role": "INTERNAL",
+      "datatype": "string",
+      "default": "targets",
+      "options": [
+        {
+          "value": "targets",
+          "label": "Named code",
+          "doc": "One draft about the symbols, positions, files and stack trace given."
+        },
+        {
+          "value": "pr_check",
+          "label": "PR Check findings",
+          "doc": "One draft per PR Check finding between base and head."
+        }
+      ]
+    },
+    {
+      "kind": "text",
+      "name": "symbols",
+      "label": "Symbols",
+      "description": "Entity ids or unique names, separated by commas.",
+      "role": "BIDIRECTIONAL",
+      "datatype": "string",
+      "default": ""
+    },
+    {
+      "kind": "text",
+      "name": "at",
+      "label": "Positions",
+      "description": "Code positions as file:line or file:line:column, separated by commas.",
+      "role": "BIDIRECTIONAL",
+      "datatype": "string",
+      "default": ""
+    },
+    {
+      "kind": "text",
+      "name": "paths",
+      "label": "Files",
+      "description": "Files relative to the project root, separated by commas.",
+      "role": "BIDIRECTIONAL",
+      "datatype": "string",
+      "default": ""
+    },
+    {
+      "kind": "text",
+      "name": "trace",
+      "label": "Stack trace",
+      "description": "A stack trace; its frames are matched to the project's code.",
+      "role": "BIDIRECTIONAL",
+      "datatype": "string",
+      "default": "",
+      "multiline": true
+    },
+    {
+      "kind": "text",
+      "name": "base",
+      "label": "Base",
+      "description": "The revision to compare with; empty means main or master, else the checked-out branch.",
+      "role": "BIDIRECTIONAL",
+      "datatype": "string",
+      "default": ""
+    },
+    {
+      "kind": "text",
+      "name": "head",
+      "label": "Head",
+      "description": "The revision to look at; empty means the current commit (HEAD). Leave it empty when including uncommitted changes.",
+      "role": "BIDIRECTIONAL",
+      "datatype": "string",
+      "default": ""
+    },
+    {
+      "kind": "bool",
+      "name": "worktree",
+      "label": "Include uncommitted",
+      "description": "Look at the files on disk, uncommitted changes included, instead of the head commit.",
+      "role": "INTERNAL",
+      "datatype": "bool",
+      "default": false
+    },
+    {
+      "kind": "int",
+      "name": "depth",
+      "label": "Call depth",
+      "description": "How many steps of callers and callees to include.",
+      "role": "INTERNAL",
+      "datatype": "int",
+      "default": 2,
+      "minimum": 1,
+      "maximum": 10,
+      "step": 1
+    },
+    {
+      "kind": "bool",
+      "name": "compact",
+      "label": "Compact",
+      "description": "Shorter Markdown: the call graph is given as counts and only the latest changes are listed.",
+      "role": "INTERNAL",
+      "datatype": "bool",
+      "default": false
+    },
+    {
+      "kind": "display",
+      "name": "status",
+      "label": "Status",
+      "description": "How many drafts the last run wrote, and in which project.",
+      "role": "DISPLAY",
+      "datatype": "string",
+      "persisted": false,
+      "default": "—"
+    }
+  ],
+  "state": {
+    "api": 1
+  }
+}

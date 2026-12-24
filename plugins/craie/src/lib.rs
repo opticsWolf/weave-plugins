@@ -16,6 +16,7 @@
 //! - [`rpc`]: the `craie.*` method table both modes and the kinds share;
 //! - [`kinds`]: the node kinds on `weave-declaration-2`;
 //! - [`contract`]: `contract/craie-rpc-1.json`, generated from the table;
+//! - [`workflow`]: the PR and issue reports, each with its project's own rules;
 //! - [`embed`]: the optional embroider HTTP embedding lane;
 //! - [`serve`]: the standalone stdio JSON-RPC server.
 
@@ -26,3 +27,4 @@ pub mod lease;
 pub mod registry;
 pub mod rpc;
 pub mod serve;
+pub mod workflow;

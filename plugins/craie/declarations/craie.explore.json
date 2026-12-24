@@ -9,7 +9,7 @@
     "class": "Craie",
     "subclass": "Find",
     "summary": "Explore the code graph around symbols or a question.",
-    "description": "Gathers the files and entities related to a question or to named symbols, following call edges upstream, downstream or both. Use it to orient in unfamiliar code before reading files.",
+    "description": "Gathers the source code of named symbols and their files, following call edges upstream, downstream or both. Use it to orient in unfamiliar code before reading files.",
     "tags": [
       "craie",
       "code",
@@ -43,21 +43,21 @@
         "type": "dict",
         "required": false,
         "shape_hint": "the handle a Craie Project node outputs",
-        "description": "The project to query; empty means the root control names it."
+        "description": "From a Craie Project node. Without it, set Project root."
       },
       {
         "name": "query",
         "type": "string",
         "fallback": "control:query",
         "shape_hint": "a question or a topic",
-        "description": "The question or topic to explore."
+        "description": "Names to look for, separated by spaces or commas. A question works only where its words match names in the code."
       }
     ],
     "outputs": [
       {
         "name": "result",
         "type": "json",
-        "description": "CodeRadar's report, exactly as the craie.* RPC returns it."
+        "description": "The matching code, grouped by file, with its call relationships."
       }
     ]
   },
@@ -66,7 +66,7 @@
       "kind": "path",
       "name": "root",
       "label": "Project root",
-      "description": "The repository to query when no project handle is wired.",
+      "description": "The repository's folder, used when no project is wired in.",
       "role": "INTERNAL",
       "datatype": "dirpath",
       "default": "",
@@ -76,7 +76,7 @@
       "kind": "text",
       "name": "query",
       "label": "Query",
-      "description": "The question or topic to explore.",
+      "description": "Names to look for, separated by spaces or commas. A question works only where its words match names in the code.",
       "role": "BIDIRECTIONAL",
       "datatype": "string",
       "default": ""
@@ -85,7 +85,7 @@
       "kind": "text",
       "name": "symbols",
       "label": "Symbols",
-      "description": "Comma-separated symbol names to start from; empty to use the query.",
+      "description": "Symbol names to start from, separated by commas. When set, Query is ignored.",
       "role": "INTERNAL",
       "datatype": "string",
       "default": ""
@@ -94,7 +94,7 @@
       "kind": "choice",
       "name": "direction",
       "label": "Direction",
-      "description": "Which call edges to follow.",
+      "description": "Whether to show callers, callees or both.",
       "role": "INTERNAL",
       "datatype": "string",
       "default": "both",
@@ -120,7 +120,7 @@
       "kind": "int",
       "name": "max_files",
       "label": "Max files",
-      "description": "How many files to include.",
+      "description": "Show code from at most this many files.",
       "role": "INTERNAL",
       "datatype": "int",
       "default": 8,
@@ -132,7 +132,7 @@
       "kind": "display",
       "name": "status",
       "label": "Status",
-      "description": "What the last compute returned.",
+      "description": "What the last run read, and from which project.",
       "role": "DISPLAY",
       "datatype": "string",
       "persisted": false,

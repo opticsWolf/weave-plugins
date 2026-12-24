@@ -45,26 +45,26 @@
         "type": "dict",
         "required": false,
         "shape_hint": "the handle a Craie Project node outputs",
-        "description": "The project to query; empty means the root control names it."
+        "description": "From a Craie Project node. Without it, set Project root."
       },
       {
         "name": "entity_id",
         "type": "string",
         "fallback": "control:entity_id",
         "shape_hint": "an entity id from search or explore",
-        "description": "The entity whose calls to list."
+        "description": "The function or method to look at: its id, as Code Search or Code Explore report it."
       }
     ],
     "outputs": [
       {
         "name": "rows",
         "type": "list",
-        "description": "CodeRadar's rows, exactly as the craie.* RPC returns them."
+        "description": "One row per direct caller or callee."
       },
       {
         "name": "count",
         "type": "int",
-        "description": "How many rows came back."
+        "description": "How many callers or callees were found."
       }
     ]
   },
@@ -73,7 +73,7 @@
       "kind": "path",
       "name": "root",
       "label": "Project root",
-      "description": "The repository to query when no project handle is wired.",
+      "description": "The repository's folder, used when no project is wired in.",
       "role": "INTERNAL",
       "datatype": "dirpath",
       "default": "",
@@ -83,7 +83,7 @@
       "kind": "text",
       "name": "entity_id",
       "label": "Entity",
-      "description": "The entity id whose calls to list.",
+      "description": "The id of the function or method to look at, as Code Search or Code Explore report it.",
       "role": "BIDIRECTIONAL",
       "datatype": "string",
       "default": ""
@@ -92,7 +92,7 @@
       "kind": "choice",
       "name": "direction",
       "label": "Direction",
-      "description": "Which side of the call edges to list.",
+      "description": "List who calls it, or what it calls.",
       "role": "INTERNAL",
       "datatype": "string",
       "default": "callers",
@@ -113,7 +113,7 @@
       "kind": "display",
       "name": "status",
       "label": "Status",
-      "description": "What the last compute returned.",
+      "description": "How many rows the last run found, and in which project.",
       "role": "DISPLAY",
       "datatype": "string",
       "persisted": false,

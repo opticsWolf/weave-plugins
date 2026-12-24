@@ -44,19 +44,19 @@
         "type": "dict",
         "required": false,
         "shape_hint": "the handle a Craie Project node outputs",
-        "description": "The project to query; empty means the root control names it."
+        "description": "From a Craie Project node. Without it, set Project root."
       }
     ],
     "outputs": [
       {
         "name": "rows",
         "type": "list",
-        "description": "CodeRadar's rows, exactly as the craie.* RPC returns them."
+        "description": "One row per code smell found."
       },
       {
         "name": "count",
         "type": "int",
-        "description": "How many rows came back."
+        "description": "How many findings came back."
       }
     ]
   },
@@ -65,7 +65,7 @@
       "kind": "path",
       "name": "root",
       "label": "Project root",
-      "description": "The repository to query when no project handle is wired.",
+      "description": "The repository's folder, used when no project is wired in.",
       "role": "INTERNAL",
       "datatype": "dirpath",
       "default": "",
@@ -75,7 +75,7 @@
       "kind": "choice",
       "name": "strictness",
       "label": "Strictness",
-      "description": "How strict the smell thresholds are.",
+      "description": "How easily code is reported. Strict reports more, Loose less.",
       "role": "INTERNAL",
       "datatype": "string",
       "default": "normal",
@@ -101,7 +101,7 @@
       "kind": "text",
       "name": "rule_id",
       "label": "Rule",
-      "description": "Only this rule's findings; empty for all rules.",
+      "description": "Show only one rule's findings: enter its id, as the rows' rule_id gives it. Empty shows all rules.",
       "role": "INTERNAL",
       "datatype": "string",
       "default": ""
@@ -110,7 +110,7 @@
       "kind": "text",
       "name": "entity_id",
       "label": "Entity",
-      "description": "Only this entity's findings; empty for the whole project.",
+      "description": "Show only one function's or class's findings, by entity id. Empty checks the whole project.",
       "role": "INTERNAL",
       "datatype": "string",
       "default": ""
@@ -119,7 +119,7 @@
       "kind": "display",
       "name": "status",
       "label": "Status",
-      "description": "What the last compute returned.",
+      "description": "How many findings the last run returned, and in which project.",
       "role": "DISPLAY",
       "datatype": "string",
       "persisted": false,

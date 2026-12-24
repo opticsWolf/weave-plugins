@@ -31,12 +31,13 @@ weave-node = { git = "https://github.com/opticsWolf/Weave", tag = "v0.3.0" }
 # CodeRadar 0.20 on crates.io: no default features, so no Python bindings,
 # no CLI/MCP and no `embed` feature; `watcher` gives the graph watcher
 # primitives. Embeddings go over embroider's HTTP lane (D11).
-coderadar = { version = "0.20.1", default-features = false, features = ["watcher"] }
+coderadar = { version = "0.20.2", default-features = false, features = ["watcher"] }
 # CodeRadar's engine crate, the same 0.20 build coderadar links. Craie reaches
-# it directly only for what `coderadar::api` does not carry per root yet: Git
-# history and blame for one file, root keys and the file watcher. No default
-# features: no Python, no `embed` (so no ONNX Runtime).
-core_indexer = { version = "0.20.1", default-features = false, features = ["watcher"] }
+# it directly only for what `coderadar::api` does not carry: Git history and
+# blame for one file, root keys, the file watcher, and the PR, issue and filing
+# calls that take a config read on each call. No default features: no Python,
+# no `embed` (so no ONNX Runtime).
+core_indexer = { version = "0.20.2", default-features = false, features = ["watcher"] }
 # Craie's embroider overlay config (the same major core_indexer reads).
 toml = "0.8"
 

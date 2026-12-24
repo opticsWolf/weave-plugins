@@ -825,9 +825,9 @@ dependencies = [
 
 [[package]]
 name = "coderadar"
-version = "0.20.1"
+version = "0.20.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d82b8a457c16e14d66a93cb838609a9975b319879026abd0dabd32b1fbaeecae"
+checksum = "6aad5018c22d0d949a386f1b2cf8646956f6a0f5da7459799b3ff2e0f02c82f2"
 dependencies = [
  "core_indexer",
  "fancy-regex 0.14.0",
@@ -970,9 +970,9 @@ checksum = "7f8f80099a98041a3d1622845c271458a2d73e688351bf3cb999266764b81d48"
 
 [[package]]
 name = "core_indexer"
-version = "0.20.1"
+version = "0.20.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7d6be2744330f67067ce661455cad548364e7748957949b899e4309d228cf5a3"
+checksum = "9e25d22214ed39cc7a75eb2dba7b072bf51ab49c55ba050e87105a96e9b09975"
 dependencies = [
  "blake3",
  "crossbeam-channel",
@@ -2454,7 +2454,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "23347fa4a29a440eebf045d0bc21da465c0dc70434c2a4bcdfcc658f16c9e27e"
 dependencies = [
  "bstr",
- "hashbrown 0.15.5",
+ "hashbrown 0.17.2",
 ]
 
 [[package]]

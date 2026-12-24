@@ -1,0 +1,215 @@
+{
+  "format": "weave-declaration-2",
+  "kind": "craie.pr_create",
+  "module": "craie",
+  "language": "rust",
+  "provider": "process",
+  "meta": {
+    "name": "Create Pull Request",
+    "class": "Craie",
+    "subclass": "Review",
+    "summary": "Open a pull request on GitHub, or preview it with a dry run.",
+    "description": "Opens a pull request for a branch through your own GitHub CLI (gh), with the PR brief as its description. Runs only when you trigger it. Dry run is on by default and posts nothing. Posting needs allow_create = true under [github] in the repository's .coderadar.toml, gh installed and signed in, and a branch you have already pushed: nothing is ever pushed for you.",
+    "tags": [
+      "craie",
+      "code",
+      "git",
+      "github",
+      "review",
+      "pull_request"
+    ],
+    "aliases": [
+      "pr_create",
+      "create_pr",
+      "open_pr",
+      "github_pr"
+    ],
+    "icon": "brand-github",
+    "title": "Create Pull Request",
+    "version": 1
+  },
+  "execution": "threaded_manual",
+  "effects": {
+    "reads": [
+      "fs"
+    ],
+    "writes": [
+      "net"
+    ],
+    "net": true,
+    "deterministic": false,
+    "cost": "expensive"
+  },
+  "capabilities": [
+    "fs",
+    "net",
+    "subprocess",
+    "threads"
+  ],
+  "ports": {
+    "inputs": [
+      {
+        "name": "project",
+        "type": "dict",
+        "required": false,
+        "shape_hint": "the handle a Craie Project node outputs",
+        "description": "The project whose branch to propose. Without it, set Project root."
+      },
+      {
+        "name": "title",
+        "type": "string",
+        "fallback": "control:title",
+        "shape_hint": "one line of text",
+        "description": "The pull request's title. Empty uses the commit's subject for a single commit, else the branch name."
+      },
+      {
+        "name": "body",
+        "type": "string",
+        "fallback": "control:body",
+        "shape_hint": "Markdown",
+        "description": "Your own text, placed above the generated brief. The brief is always added, so wiring PR Brief's Markdown here repeats it."
+      },
+      {
+        "name": "base",
+        "type": "string",
+        "fallback": "control:base",
+        "shape_hint": "a branch name",
+        "description": "The branch to merge into. Empty means main or master."
+      },
+      {
+        "name": "head",
+        "type": "string",
+        "fallback": "control:head",
+        "shape_hint": "a local branch name",
+        "description": "The branch with your changes. Empty means the checked-out branch."
+      },
+      {
+        "name": "exec_in",
+        "type": "exec",
+        "required": false,
+        "shape_hint": "a trigger",
+        "description": "Wire a trigger here to run the node. With Dry run off, this opens the pull request."
+      }
+    ],
+    "outputs": [
+      {
+        "name": "url",
+        "type": "string",
+        "description": "The new pull request's web address. Empty on a dry run."
+      },
+      {
+        "name": "created",
+        "type": "bool",
+        "description": "True when the pull request was opened, false on a dry run."
+      },
+      {
+        "name": "markdown",
+        "type": "string",
+        "description": "The pull request's description as Markdown, as posted or as it would be posted."
+      },
+      {
+        "name": "result",
+        "type": "json",
+        "description": "The full report: repository, title, description, branches, labels, address and warnings."
+      }
+    ]
+  },
+  "controls": [
+    {
+      "kind": "path",
+      "name": "root",
+      "label": "Project root",
+      "description": "The repository's folder, used when no project is wired in.",
+      "role": "INTERNAL",
+      "datatype": "dirpath",
+      "default": "",
+      "mode": "folder"
+    },
+    {
+      "kind": "text",
+      "name": "title",
+      "label": "Title",
+      "description": "The pull request's title, on one line. Empty uses the commit's subject for a single commit, else the branch name.",
+      "role": "BIDIRECTIONAL",
+      "datatype": "string",
+      "default": ""
+    },
+    {
+      "kind": "text",
+      "name": "body",
+      "label": "Your text",
+      "description": "Your own text, placed above the generated brief. @names you write here notify those people; names in the generated part do not.",
+      "role": "BIDIRECTIONAL",
+      "datatype": "string",
+      "default": "",
+      "multiline": true
+    },
+    {
+      "kind": "text",
+      "name": "base",
+      "label": "Base",
+      "description": "The branch to merge into. It must be a branch, not a commit. Empty means main or master.",
+      "role": "BIDIRECTIONAL",
+      "datatype": "string",
+      "default": ""
+    },
+    {
+      "kind": "text",
+      "name": "head",
+      "label": "Head",
+      "description": "The local branch with your changes; push it first. Empty means the checked-out branch.",
+      "role": "BIDIRECTIONAL",
+      "datatype": "string",
+      "default": ""
+    },
+    {
+      "kind": "text",
+      "name": "labels",
+      "label": "Labels",
+      "description": "Labels to set, separated by commas. They must already exist in the GitHub repository.",
+      "role": "INTERNAL",
+      "datatype": "string",
+      "default": ""
+    },
+    {
+      "kind": "text",
+      "name": "repo",
+      "label": "GitHub repository",
+      "description": "Where to open it, as owner/name. Empty uses [github] repo from .coderadar.toml, else the Git remote.",
+      "role": "INTERNAL",
+      "datatype": "string",
+      "default": ""
+    },
+    {
+      "kind": "bool",
+      "name": "draft",
+      "label": "Draft",
+      "description": "Open it as a draft pull request, which is not yet ready to be merged.",
+      "role": "INTERNAL",
+      "datatype": "bool",
+      "default": false
+    },
+    {
+      "kind": "bool",
+      "name": "dry_run",
+      "label": "Dry run",
+      "description": "On: show what would be opened and post nothing. Off: the next run opens the pull request publicly on GitHub.",
+      "role": "INTERNAL",
+      "datatype": "bool",
+      "default": true
+    },
+    {
+      "kind": "display",
+      "name": "status",
+      "label": "Status",
+      "description": "Whether the last run was a dry run, opened the pull request, or was refused, and why.",
+      "role": "DISPLAY",
+      "datatype": "string",
+      "persisted": false,
+      "default": "—"
+    }
+  ],
+  "state": {
+    "api": 1
+  }
+}

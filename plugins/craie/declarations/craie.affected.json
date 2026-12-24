@@ -43,21 +43,21 @@
         "type": "dict",
         "required": false,
         "shape_hint": "the handle a Craie Project node outputs",
-        "description": "The project to query; empty means the root control names it."
+        "description": "From a Craie Project node. Without it, set Project root."
       },
       {
         "name": "entity_id",
         "type": "string",
         "fallback": "control:entity_id",
         "shape_hint": "an entity id from search or explore",
-        "description": "The entity to measure."
+        "description": "The function, class or method to check: its id, as Code Search or Code Explore report it."
       }
     ],
     "outputs": [
       {
         "name": "result",
         "type": "json",
-        "description": "CodeRadar's report, exactly as the craie.* RPC returns it."
+        "description": "Everything that calls the entity, directly or through other code, as a report."
       }
     ]
   },
@@ -66,7 +66,7 @@
       "kind": "path",
       "name": "root",
       "label": "Project root",
-      "description": "The repository to query when no project handle is wired.",
+      "description": "The repository's folder, used when no project is wired in.",
       "role": "INTERNAL",
       "datatype": "dirpath",
       "default": "",
@@ -76,7 +76,7 @@
       "kind": "text",
       "name": "entity_id",
       "label": "Entity",
-      "description": "The entity id to measure.",
+      "description": "The id of the function, class or method to check, as Code Search or Code Explore report it.",
       "role": "BIDIRECTIONAL",
       "datatype": "string",
       "default": ""
@@ -85,7 +85,7 @@
       "kind": "int",
       "name": "max_depth",
       "label": "Max depth",
-      "description": "How many caller levels to follow.",
+      "description": "How many steps of callers to follow. 1 lists direct callers only.",
       "role": "INTERNAL",
       "datatype": "int",
       "default": 5,
@@ -97,7 +97,7 @@
       "kind": "display",
       "name": "status",
       "label": "Status",
-      "description": "What the last compute returned.",
+      "description": "What the last run read, and from which project.",
       "role": "DISPLAY",
       "datatype": "string",
       "persisted": false,

@@ -45,14 +45,14 @@
         "type": "dict",
         "required": false,
         "shape_hint": "the handle a Craie Project node outputs",
-        "description": "The project to query; empty means the root control names it."
+        "description": "From a Craie Project node. Without it, set Project root."
       },
       {
         "name": "target",
         "type": "string",
         "fallback": "control:target",
         "shape_hint": "an entity id, file or scope",
-        "description": "The target or scope to read.",
+        "description": "The code to read notes on (an entity id or file), or the part of the project to search for open tasks.",
         "required": false
       }
     ],
@@ -60,7 +60,7 @@
       {
         "name": "result",
         "type": "json",
-        "description": "CodeRadar's report, exactly as the craie.* RPC returns it."
+        "description": "The annotations, comments or open tasks that were found."
       }
     ]
   },
@@ -69,7 +69,7 @@
       "kind": "path",
       "name": "root",
       "label": "Project root",
-      "description": "The repository to query when no project handle is wired.",
+      "description": "The repository's folder, used when no project is wired in.",
       "role": "INTERNAL",
       "datatype": "dirpath",
       "default": "",
@@ -79,7 +79,7 @@
       "kind": "text",
       "name": "target",
       "label": "Target",
-      "description": "The target to read, or the scope for open items.",
+      "description": "An entity id or file to read notes on. For Open items, the part to search; empty searches the whole project.",
       "role": "BIDIRECTIONAL",
       "datatype": "string",
       "default": ""
@@ -88,7 +88,7 @@
       "kind": "choice",
       "name": "view",
       "label": "View",
-      "description": "What to read.",
+      "description": "Which notes to read.",
       "role": "INTERNAL",
       "datatype": "string",
       "default": "annotations",
@@ -114,7 +114,7 @@
       "kind": "display",
       "name": "status",
       "label": "Status",
-      "description": "What the last compute returned.",
+      "description": "What the last run read, and from which project.",
       "role": "DISPLAY",
       "datatype": "string",
       "persisted": false,

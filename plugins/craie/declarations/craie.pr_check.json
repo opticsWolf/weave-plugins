@@ -1,0 +1,155 @@
+{
+  "format": "weave-declaration-2",
+  "kind": "craie.pr_check",
+  "module": "craie",
+  "language": "rust",
+  "provider": "process",
+  "meta": {
+    "name": "PR Check",
+    "class": "Craie",
+    "subclass": "Review",
+    "summary": "Check a branch against the repository's own pull request rules.",
+    "description": "Checks a branch against the [pr.check] rules in the repository's .coderadar.toml: new unresolved calls, broken public API, far-reaching changes without test changes, and new dependency cycles.",
+    "tags": [
+      "craie",
+      "code",
+      "git",
+      "review",
+      "pull_request",
+      "quality"
+    ],
+    "aliases": [
+      "pr_check",
+      "gate",
+      "policy",
+      "ci"
+    ],
+    "icon": "list-check",
+    "title": "PR Check",
+    "version": 1
+  },
+  "execution": "threaded",
+  "effects": {
+    "reads": [
+      "fs"
+    ],
+    "cost": "expensive"
+  },
+  "capabilities": [
+    "fs",
+    "threads"
+  ],
+  "ports": {
+    "inputs": [
+      {
+        "name": "project",
+        "type": "dict",
+        "required": false,
+        "shape_hint": "the handle a Craie Project node outputs",
+        "description": "From a Craie Project node. Without it, set Project root."
+      },
+      {
+        "name": "base",
+        "type": "string",
+        "fallback": "control:base",
+        "shape_hint": "a branch, tag or commit",
+        "description": "The revision to compare with; empty means main or master, else the checked-out branch."
+      },
+      {
+        "name": "head",
+        "type": "string",
+        "fallback": "control:head",
+        "shape_hint": "a branch, tag or commit",
+        "description": "The revision to look at; empty means the current commit (HEAD). Leave it empty when including uncommitted changes."
+      }
+    ],
+    "outputs": [
+      {
+        "name": "verdict",
+        "type": "string",
+        "description": "pass, warn or fail."
+      },
+      {
+        "name": "findings",
+        "type": "list",
+        "description": "The broken rules, one row each."
+      },
+      {
+        "name": "count",
+        "type": "int",
+        "description": "How many findings came back."
+      },
+      {
+        "name": "markdown",
+        "type": "string",
+        "description": "The findings as Markdown."
+      },
+      {
+        "name": "result",
+        "type": "json",
+        "description": "The full check as data: verdict, rules and findings."
+      }
+    ]
+  },
+  "controls": [
+    {
+      "kind": "path",
+      "name": "root",
+      "label": "Project root",
+      "description": "The repository's folder, used when no project is wired in.",
+      "role": "INTERNAL",
+      "datatype": "dirpath",
+      "default": "",
+      "mode": "folder"
+    },
+    {
+      "kind": "text",
+      "name": "base",
+      "label": "Base",
+      "description": "The revision to compare with; empty means main or master, else the checked-out branch.",
+      "role": "BIDIRECTIONAL",
+      "datatype": "string",
+      "default": ""
+    },
+    {
+      "kind": "text",
+      "name": "head",
+      "label": "Head",
+      "description": "The revision to look at; empty means the current commit (HEAD). Leave it empty when including uncommitted changes.",
+      "role": "BIDIRECTIONAL",
+      "datatype": "string",
+      "default": ""
+    },
+    {
+      "kind": "bool",
+      "name": "worktree",
+      "label": "Include uncommitted",
+      "description": "Look at the files on disk, uncommitted changes included, instead of the head commit.",
+      "role": "INTERNAL",
+      "datatype": "bool",
+      "default": false
+    },
+    {
+      "kind": "bool",
+      "name": "strict",
+      "label": "Strict",
+      "description": "Make every finding a failure, even when the rules only warn.",
+      "role": "INTERNAL",
+      "datatype": "bool",
+      "default": false
+    },
+    {
+      "kind": "display",
+      "name": "status",
+      "label": "Status",
+      "description": "The last run's verdict and number of findings.",
+      "role": "DISPLAY",
+      "datatype": "string",
+      "persisted": false,
+      "default": "—"
+    }
+  ],
+  "state": {
+    "api": 1
+  }
+}

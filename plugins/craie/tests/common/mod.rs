@@ -99,7 +99,7 @@ pub fn git_available() -> bool {
     Command::new("git").arg("--version").output().map(|out| out.status.success()).unwrap_or(false)
 }
 
-fn git(root: &Path, args: &[&str]) {
+pub fn git(root: &Path, args: &[&str]) {
     let status = Command::new("git")
         .args(args)
         .current_dir(root)
@@ -243,6 +243,10 @@ pub fn cases(project: &Project, git: bool) -> Vec<(&'static str, Json)> {
     if git {
         cases.insert(1, ("craie.history", json!({"file": "pkg/core.py"})));
         cases.insert(2, ("craie.blame", json!({"file": "pkg/core.py"})));
+        cases.insert(3, ("craie.head", json!({})));
+        cases.insert(4, ("craie.is_clean", json!({})));
+        cases.insert(5, ("craie.diff", json!({})));
+        cases.insert(6, ("craie.branches", json!({})));
     }
     cases
 }
@@ -482,15 +486,22 @@ pub struct NodeClient {
     next_id: u64,
     pub hello: Json,
     pub stderr: Arc<Mutex<Vec<String>>>,
+    /// Every display the computes set, as `(name, value)`.
+    pub displays: Vec<(String, Json)>,
 }
 
 impl NodeClient {
     pub fn start(state_dir: &Path, extra: &[&str]) -> NodeClient {
+        NodeClient::start_with_env(state_dir, extra, &[])
+    }
+
+    pub fn start_with_env(state_dir: &Path, extra: &[&str], env: &[(&str, &str)]) -> NodeClient {
         let mut child = Command::new(env!("CARGO_BIN_EXE_craie"))
             .arg("--weave-node")
             .args(extra)
             .env("WEAVE_PLUGINS_STATE_DIR", state_dir)
             .env("CRAIE_EMBROIDER_URL", "off")
+            .envs(env.iter().copied())
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
@@ -508,7 +519,9 @@ impl NodeClient {
             }
         });
         let stderr = stderr_sink(&mut child);
-        let mut client = NodeClient { child, stdin, frames: rx, next_id: 1, hello: Json::Null, stderr };
+        let displays = Vec::new();
+        let mut client =
+            NodeClient { child, stdin, frames: rx, next_id: 1, hello: Json::Null, stderr, displays };
         let (hello, _) = client.next_frame(Duration::from_secs(30));
         assert_eq!(hello["op"], "hello", "{hello}");
         client.hello = hello;
@@ -576,6 +589,11 @@ impl NodeClient {
                 }
                 Some("error") => return Err(frame["message"].as_str().unwrap_or_default().to_string()),
                 Some("progress") => progress.push(frame),
+                Some("display") => {
+                    let named = json!([[frame["name"], frame["value"]]]);
+                    let values = wire::read_values(&named, &payload).expect("decode display");
+                    self.displays.extend(values.into_iter().map(|(name, v)| (name, v.to_json())));
+                }
                 _ => {}
             }
         }

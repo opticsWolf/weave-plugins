@@ -11,6 +11,7 @@
 
 use std::path::PathBuf;
 
+use core_indexer::workflow::{FilingReport, IssueDraft, IssueFromDiffReport, PrBrief, PrCheckReport};
 use serde_json::{json, Map, Value as Json};
 use weave_node::prelude::*;
 use weave_node::{Inputs, Outputs};
@@ -406,6 +407,221 @@ fn prepare_history(inputs: &Inputs) -> Result<Prepared, String> {
     Ok(prepared)
 }
 
+fn prepare_pr_brief(inputs: &Inputs) -> Result<Prepared, String> {
+    let mut prepared = Prepared::new(inputs, "craie.pr_brief")?;
+    prepared
+        .set("base", text(inputs, "base")?)
+        .set("head", text(inputs, "head")?)
+        .set("worktree", flag(inputs, "worktree")?)
+        .set("reviewer_limit", int(inputs, "reviewer_limit")?);
+    Ok(prepared)
+}
+
+/// Read a report back into CodeRadar's type, which renders its Markdown.
+fn report<T: for<'de> serde::Deserialize<'de>>(prepared: &Prepared, result: &Json) -> Result<T, String> {
+    T::deserialize(result).map_err(|err| format!("{}: unexpected result: {err}", prepared.method))
+}
+
+fn run_pr_brief(prepared: &Prepared, ctx: &mut Ctx) -> Result<Vec<(&'static str, Json)>, String> {
+    if prepared.root.is_none() {
+        no_root(ctx);
+        return Ok(vec![("result", Json::Null), ("markdown", json!(""))]);
+    }
+    let result = prepared.call(ctx)?;
+    let brief: PrBrief = report(prepared, &result)?;
+    status(ctx, format!("{} file(s) changed · {}", brief.summary.changed_files.len(), root_label(prepared)));
+    Ok(vec![("markdown", json!(brief.to_markdown())), ("result", result)])
+}
+
+fn prepare_pr_check(inputs: &Inputs) -> Result<Prepared, String> {
+    let mut prepared = Prepared::new(inputs, "craie.pr_check")?;
+    prepared
+        .set("base", text(inputs, "base")?)
+        .set("head", text(inputs, "head")?)
+        .set("worktree", flag(inputs, "worktree")?)
+        .set("strict", flag(inputs, "strict")?);
+    Ok(prepared)
+}
+
+fn run_pr_check(prepared: &Prepared, ctx: &mut Ctx) -> Result<Vec<(&'static str, Json)>, String> {
+    if prepared.root.is_none() {
+        no_root(ctx);
+        return Ok(vec![
+            ("verdict", json!("")),
+            ("findings", json!([])),
+            ("count", json!(0)),
+            ("markdown", json!("")),
+            ("result", Json::Null),
+        ]);
+    }
+    let result = prepared.call(ctx)?;
+    let check: PrCheckReport = report(prepared, &result)?;
+    let count = check.findings.len();
+    status(ctx, format!("{} · {count} finding(s) · {}", check.status, root_label(prepared)));
+    Ok(vec![
+        ("verdict", json!(check.status)),
+        ("findings", result["findings"].clone()),
+        ("count", json!(count as i64)),
+        ("markdown", json!(check.to_markdown())),
+        ("result", result),
+    ])
+}
+
+/// `craie.issue_draft`'s sources: what the drafts are about.
+const ISSUE_SOURCES: [&str; 2] = ["targets", "pr_check"];
+
+fn prepare_issue_draft(inputs: &Inputs) -> Result<Prepared, String> {
+    let depth = int(inputs, "depth")?;
+    let compact = flag(inputs, "compact")?;
+    if choice(inputs, "source", &ISSUE_SOURCES)? == "pr_check" {
+        let mut prepared = Prepared::new(inputs, "craie.issue_from_diff")?;
+        let mut draft = Map::new();
+        if let Some(depth) = depth {
+            draft.insert("depth".into(), json!(depth));
+        }
+        if let Some(compact) = compact {
+            draft.insert("compact".into(), json!(compact));
+        }
+        prepared
+            .set("base", text(inputs, "base")?)
+            .set("head", text(inputs, "head")?)
+            .set("worktree", flag(inputs, "worktree")?)
+            .set("draft", Some(Json::Object(draft)));
+        return Ok(prepared);
+    }
+    let mut prepared = Prepared::new(inputs, "craie.issue_draft")?;
+    prepared
+        .set("symbols", names(inputs, "symbols")?)
+        .set("at", names(inputs, "at")?)
+        .set("paths", names(inputs, "paths")?)
+        .set("trace", text(inputs, "trace")?)
+        .set("depth", depth)
+        .set("compact", compact);
+    Ok(prepared)
+}
+
+fn run_issue_draft(prepared: &Prepared, ctx: &mut Ctx) -> Result<Vec<(&'static str, Json)>, String> {
+    if prepared.root.is_none() {
+        no_root(ctx);
+        return Ok(vec![("markdown", json!("")), ("count", json!(0)), ("result", Json::Null)]);
+    }
+    let result = prepared.call(ctx)?;
+    let (markdown, count) = if prepared.method == "craie.issue_from_diff" {
+        let export: IssueFromDiffReport = report(prepared, &result)?;
+        let compact = prepared.params["draft"]["compact"] == json!(true);
+        (if compact { export.to_markdown_compact() } else { export.to_markdown() }, export.drafts.len())
+    } else {
+        let draft: IssueDraft = report(prepared, &result)?;
+        let compact = prepared.params.get("compact") == Some(&json!(true));
+        (if compact { draft.to_markdown_compact() } else { draft.to_markdown() }, 1)
+    };
+    status(ctx, format!("{count} draft(s) · {}", root_label(prepared)));
+    Ok(vec![("markdown", json!(markdown)), ("count", json!(count as i64)), ("result", result)])
+}
+
+/// Set the controls both filing nodes share. `dry_run` is always sent, and is
+/// true unless the control says otherwise.
+fn set_filing(prepared: &mut Prepared, inputs: &Inputs) -> Result<(), String> {
+    prepared
+        .set("title", text(inputs, "title")?)
+        .set("body", text(inputs, "body")?)
+        .set("labels", names(inputs, "labels")?)
+        .set("repo", text(inputs, "repo")?)
+        .set("dry_run", Some(flag(inputs, "dry_run")?.unwrap_or(true)));
+    Ok(())
+}
+
+/// The nested options object, left out when empty.
+fn non_empty(object: Map<String, Json>) -> Option<Json> {
+    (!object.is_empty()).then_some(Json::Object(object))
+}
+
+fn prepare_issue_create(inputs: &Inputs) -> Result<Prepared, String> {
+    let mut prepared = Prepared::new(inputs, "craie.issue_create")?;
+    let mut draft = Map::new();
+    for name in ["symbols", "at", "paths"] {
+        if let Some(list) = names(inputs, name)? {
+            draft.insert(name.into(), json!(list));
+        }
+    }
+    if let Some(trace) = text(inputs, "trace")? {
+        draft.insert("trace".into(), json!(trace));
+    }
+    set_filing(&mut prepared, inputs)?;
+    prepared.set("draft", non_empty(draft)).set("allow_duplicate", flag(inputs, "allow_duplicate")?);
+    Ok(prepared)
+}
+
+fn prepare_pr_create(inputs: &Inputs) -> Result<Prepared, String> {
+    let mut prepared = Prepared::new(inputs, "craie.pr_create")?;
+    let mut brief = Map::new();
+    for name in ["base", "head"] {
+        if let Some(rev) = text(inputs, name)? {
+            brief.insert(name.into(), json!(rev));
+        }
+    }
+    set_filing(&mut prepared, inputs)?;
+    prepared.set("brief", non_empty(brief)).set("draft", flag(inputs, "draft")?);
+    Ok(prepared)
+}
+
+/// A filing error in plain words, for the node's status display.
+fn refusal(method: &str, message: &str) -> String {
+    let message = message.strip_prefix(method).and_then(|rest| rest.strip_prefix(": ")).unwrap_or(message);
+    let (kind, detail) = message.split_once(": ").unwrap_or(("", message));
+    match kind {
+        "GitHubWriteDisabled" => "Refused, nothing posted: filing is off for this repository. Add \
+                                  allow_create = true under [github] in its .coderadar.toml, or turn Dry run on."
+            .to_string(),
+        "BranchNotPushed" => format!("Refused, nothing posted: the branch is not pushed. {detail}"),
+        "AlreadyExists" => format!(
+            "Refused, nothing posted: {}",
+            detail.replace("pass allow_duplicate", "turn on Allow duplicate")
+        ),
+        "InvalidRequest" => format!("Refused, nothing posted: {detail}"),
+        "GitHubUnavailable" => format!("GitHub CLI unavailable: {detail}"),
+        // `gh` ran, so this cannot promise that nothing was posted.
+        "GitHubError" => format!("GitHub reported an error: {detail}"),
+        _ => message.to_string(),
+    }
+}
+
+/// Run `craie.issue_create` or `craie.pr_create`.
+fn run_filing(prepared: &Prepared, ctx: &mut Ctx) -> Result<Vec<(&'static str, Json)>, String> {
+    let outputs = |url: String, created: bool, markdown: String, result: Json| {
+        vec![
+            ("url", json!(url)),
+            ("created", json!(created)),
+            ("markdown", json!(markdown)),
+            ("result", result),
+        ]
+    };
+    if prepared.root.is_none() {
+        no_root(ctx);
+        return Ok(outputs(String::new(), false, String::new(), Json::Null));
+    }
+    let result = match prepared.call(ctx) {
+        Ok(result) => result,
+        Err(message) => {
+            status(ctx, refusal(prepared.method, &message));
+            return Err(message);
+        }
+    };
+    let filing: FilingReport = report(prepared, &result)?;
+    let url = filing.url.unwrap_or_default();
+    let mut line = match (filing.created, url.is_empty()) {
+        (false, _) => "Dry run, nothing posted".to_string(),
+        (true, false) => format!("Created {url}"),
+        (true, true) => format!("Created in {}", filing.repo),
+    };
+    for warning in &filing.warnings {
+        line.push_str(" · ");
+        line.push_str(warning);
+    }
+    status(ctx, line);
+    Ok(outputs(url, filing.created, filing.body, result))
+}
+
 craie_kind!(
     ProjectNode,
     "craie.project",
@@ -453,6 +669,46 @@ craie_kind!(
     run_row
 );
 craie_kind!(HistoryNode, "craie.history", "craie.history.json", resident = false, prepare_history, run_row);
+craie_kind!(
+    PrBriefNode,
+    "craie.pr_brief",
+    "craie.pr_brief.json",
+    resident = false,
+    prepare_pr_brief,
+    run_pr_brief
+);
+craie_kind!(
+    PrCheckNode,
+    "craie.pr_check",
+    "craie.pr_check.json",
+    resident = false,
+    prepare_pr_check,
+    run_pr_check
+);
+craie_kind!(
+    IssueDraftNode,
+    "craie.issue_draft",
+    "craie.issue_draft.json",
+    resident = false,
+    prepare_issue_draft,
+    run_issue_draft
+);
+craie_kind!(
+    IssueCreateNode,
+    "craie.issue_create",
+    "craie.issue_create.json",
+    resident = false,
+    prepare_issue_create,
+    run_filing
+);
+craie_kind!(
+    PrCreateNode,
+    "craie.pr_create",
+    "craie.pr_create.json",
+    resident = false,
+    prepare_pr_create,
+    run_filing
+);
 
 weave_node::export!(
     ProjectNode,
@@ -467,10 +723,15 @@ weave_node::export!(
     CouplingNode,
     AnnotationsNode,
     HistoryNode,
+    PrBriefNode,
+    PrCheckNode,
+    IssueDraftNode,
+    IssueCreateNode,
+    PrCreateNode,
 );
 
 /// The kind names, in manifest order.
-pub const KINDS: [&str; 12] = [
+pub const KINDS: [&str; 17] = [
     "craie.project",
     "craie.search",
     "craie.explore",
@@ -483,13 +744,26 @@ pub const KINDS: [&str; 12] = [
     "craie.coupling",
     "craie.annotations",
     "craie.history",
+    "craie.pr_brief",
+    "craie.pr_check",
+    "craie.issue_draft",
+    "craie.issue_create",
+    "craie.pr_create",
 ];
 
 /// The service loop's detach handler: a `craie.project` compute that
 /// reindexes runs detached, so the host stays responsive and the reindex
-/// streams progress and honours `cancel`.
+/// streams progress and honours `cancel`. The PR and issue kinds read two
+/// whole revisions, which takes a while the first time, so they detach too; so
+/// does filing, which also waits for GitHub.
 pub fn detach(kind: &str, inputs: &Inputs, state: Option<&str>) -> Option<DetachedJob> {
-    if kind != "craie.project" || text(inputs, "reindex").ok().flatten().is_none_or(|r| r == "none") {
+    let long = match kind {
+        "craie.project" => text(inputs, "reindex").ok().flatten().is_some_and(|r| r != "none"),
+        "craie.pr_brief" | "craie.pr_check" | "craie.issue_draft" => true,
+        "craie.issue_create" | "craie.pr_create" => true,
+        _ => false,
+    };
+    if !long {
         return None;
     }
     let kind = kind.to_string();
@@ -516,6 +790,11 @@ pub fn prepare(kind: &str, inputs: &Inputs) -> Result<Prepared, String> {
         "craie.coupling" => prepare_coupling(inputs),
         "craie.annotations" => prepare_annotations(inputs),
         "craie.history" => prepare_history(inputs),
+        "craie.pr_brief" => prepare_pr_brief(inputs),
+        "craie.pr_check" => prepare_pr_check(inputs),
+        "craie.issue_draft" => prepare_issue_draft(inputs),
+        "craie.issue_create" => prepare_issue_create(inputs),
+        "craie.pr_create" => prepare_pr_create(inputs),
         other => Err(format!("unknown craie kind {other}")),
     }
 }
@@ -644,6 +923,7 @@ mod tests {
         assert_eq!(options("craie.cycles", "level"), LEVELS);
         assert_eq!(options("craie.annotations", "view"), ANNOTATION_VIEWS);
         assert_eq!(options("craie.history", "view"), HISTORY_VIEWS);
+        assert_eq!(options("craie.issue_draft", "source"), ISSUE_SOURCES);
     }
 
     #[test]
@@ -694,13 +974,81 @@ mod tests {
         let p = prepare("craie.explore", &inputs(json!({"symbols": "a, b,,"}))).unwrap();
         assert_eq!(p.params.get("symbols"), Some(&json!(["a", "b"])));
         assert!(prepare("craie.cycles", &inputs(json!({"level": "galaxy"}))).is_err());
+        let p = prepare("craie.issue_draft", &inputs(json!({"at": "a.py:3, b.py:9:2", "depth": 3}))).unwrap();
+        assert_eq!(p.method, "craie.issue_draft");
+        assert_eq!(p.params.get("at"), Some(&json!(["a.py:3", "b.py:9:2"])));
+        assert_eq!(p.params.get("depth"), Some(&json!(3)));
+        let p = prepare(
+            "craie.issue_draft",
+            &inputs(json!({"source": "pr_check", "base": "main", "compact": true, "symbols": "ignored"})),
+        )
+        .unwrap();
+        assert_eq!(p.method, "craie.issue_from_diff");
+        assert_eq!(p.rpc_params(), json!({"base": "main", "draft": {"compact": true}}));
     }
 
     #[test]
-    fn only_a_reindexing_project_detaches() {
+    fn only_long_computes_detach() {
         assert!(detach("craie.project", &inputs(json!({"reindex": "full"})), None).is_some());
         assert!(detach("craie.project", &inputs(json!({"reindex": "none"})), None).is_none());
         assert!(detach("craie.project", &inputs(json!({})), None).is_none());
         assert!(detach("craie.search", &inputs(json!({"reindex": "full"})), None).is_none());
+        for kind in
+            ["craie.pr_brief", "craie.pr_check", "craie.issue_draft", "craie.issue_create", "craie.pr_create"]
+        {
+            assert!(detach(kind, &inputs(json!({})), None).is_some(), "{kind}");
+        }
+    }
+
+    #[test]
+    fn filing_nodes_dry_run_unless_told_otherwise() {
+        for kind in ["craie.issue_create", "craie.pr_create"] {
+            assert_eq!(prepare(kind, &inputs(json!({}))).unwrap().params.get("dry_run"), Some(&json!(true)));
+            let p = prepare(kind, &inputs(json!({"dry_run": false}))).unwrap();
+            assert_eq!(p.params.get("dry_run"), Some(&json!(false)), "{kind}");
+            let decl = WEAVE_NODES.declarations().into_iter().find(|d| d["kind"] == kind).unwrap();
+            // Only a manual node waits to be triggered; nothing else may post.
+            assert_eq!(decl["execution"], "threaded_manual", "{kind}");
+            let controls = decl["controls"].as_array().unwrap();
+            let dry_run = controls.iter().find(|c| c["name"] == "dry_run").expect("dry_run control");
+            assert_eq!(dry_run["default"], true, "{kind}");
+            assert!(controls.iter().all(|c| c["name"] != "allow_create"), "{kind}: opt-in is the project's");
+        }
+    }
+
+    #[test]
+    fn filing_nodes_build_their_calls() {
+        let p = prepare(
+            "craie.issue_create",
+            &inputs(json!({"title": "T", "at": "a.py:3", "trace": "boom", "labels": "bug, ui",
+                           "allow_duplicate": true})),
+        )
+        .unwrap();
+        assert_eq!(
+            p.rpc_params(),
+            json!({"title": "T", "labels": ["bug", "ui"], "dry_run": true, "allow_duplicate": true,
+                   "draft": {"at": ["a.py:3"], "trace": "boom"}})
+        );
+        let mut wired = inputs(json!({"body": "from the control", "base": "main", "draft": true}));
+        wired.ports.push(("body".into(), Value::Text("from the wire".into())));
+        let p = prepare("craie.pr_create", &wired).unwrap();
+        assert_eq!(
+            p.rpc_params(),
+            json!({"body": "from the wire", "dry_run": true, "draft": true, "brief": {"base": "main"}})
+        );
+    }
+
+    #[test]
+    fn refusals_are_said_plainly() {
+        let off = refusal("craie.pr_create", "craie.pr_create: GitHubWriteDisabled: filing is off");
+        assert!(off.starts_with("Refused, nothing posted:") && off.contains("allow_create = true"), "{off}");
+        let dup = refusal(
+            "craie.issue_create",
+            "AlreadyExists: an open issue already has this title: u (pass allow_duplicate to file another)",
+        );
+        assert!(dup.contains("turn on Allow duplicate") && !dup.contains("AlreadyExists"), "{dup}");
+        let failed = refusal("craie.pr_create", "GitHubError: `gh pr create` failed: no");
+        assert!(!failed.contains("nothing posted"), "{failed}");
+        assert_eq!(refusal("craie.pr_create", "odd"), "odd");
     }
 }
