@@ -124,6 +124,32 @@ mod tests {
     }
 
     #[test]
+    fn every_declaration_has_an_icon_and_tooltip_text() {
+        const ICONS: [&str; 7] =
+            ["database", "database-import", "file-text", "list", "list-search", "refresh-dot", "search"];
+        let text = |value: &Json| value.as_str().is_some_and(|s| !s.trim().is_empty());
+        for decl in kinds() {
+            let kind = decl["kind"].as_str().unwrap();
+            for key in ["summary", "description", "icon"] {
+                assert!(text(&decl["meta"][key]), "{kind}: meta.{key} is empty");
+            }
+            let icon = decl["meta"]["icon"].as_str().unwrap();
+            assert!(ICONS.contains(&icon), "{kind}: icon {icon:?} is not in the list");
+            for side in ["inputs", "outputs"] {
+                for port in decl["ports"][side].as_array().into_iter().flatten() {
+                    assert!(text(&port["description"]), "{kind}: {side} port {port}");
+                }
+            }
+            for control in decl["controls"].as_array().into_iter().flatten() {
+                assert!(text(&control["description"]), "{kind}: control {control}");
+                for option in control["options"].as_array().into_iter().flatten() {
+                    assert!(text(&option["doc"]), "{kind}: option {option}");
+                }
+            }
+        }
+    }
+
+    #[test]
     fn only_reembed_and_ingest_detach() {
         let inputs = Inputs::default();
         assert!(detach("brocart.reembed", &inputs, None).is_some());

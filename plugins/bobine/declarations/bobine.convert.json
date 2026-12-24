@@ -8,8 +8,8 @@
     "name": "Document Converter",
     "class": "Bobine",
     "subclass": "Convert",
-    "summary": "Convert a document to Markdown and stage its assets beside it.",
-    "description": "Runs bobine's converter on a PDF, Office document (DOCX, PPTX, XLSX), JATS/HTML or text file and writes Markdown plus extracted image and sibling data assets to an output folder. Long conversions run detached with page progress and a live Markdown preview, and the converter uses the shared embroider ONNX Runtime.",
+    "summary": "Convert a document to Markdown and save its images and data files.",
+    "description": "Converts a PDF, Office, JATS XML or text file to a Markdown file, saving images and spreadsheet data to the output folder. PDFs report progress page by page; the preview appears when conversion ends.",
     "tags": [
       "bobine",
       "convert",
@@ -27,6 +27,7 @@
       "docx_to_markdown",
       "bobine_convert"
     ],
+    "icon": "markdown",
     "title": "Document Converter",
     "version": 1
   },
@@ -54,7 +55,7 @@
         "required": false,
         "fallback": "control:path",
         "shape_hint": "the document file to convert",
-        "description": "Document to convert (PDF, Office, JATS/HTML or text); falls back to the path control when unconnected."
+        "description": "Document to convert (PDF, Office, JATS XML or text). Unconnected: the Document control is used."
       },
       {
         "name": "output_dir",
@@ -62,7 +63,7 @@
         "required": false,
         "fallback": "control:output_dir",
         "shape_hint": "folder for the Markdown and assets",
-        "description": "Folder for the written Markdown and staged assets; falls back to the output_dir control when unconnected."
+        "description": "Folder for the Markdown, images and data files. Unconnected: the Output folder control is used."
       },
       {
         "name": "settings",
@@ -70,44 +71,44 @@
         "required": false,
         "fallback": "control:settings",
         "shape_hint": "ConverterConfig overrides as a JSON object",
-        "description": "bobine ConverterConfig overrides as a JSON object; falls back to the settings control when unconnected."
+        "description": "Converter settings as a JSON object; see the Settings control. Unconnected: that control is used."
       }
     ],
     "outputs": [
       {
         "name": "markdown",
         "type": "string",
-        "description": "The converted Markdown document text."
+        "description": "The whole document as Markdown text."
       },
       {
         "name": "md_path",
         "type": "filepath",
-        "description": "Path of the written <stem>.md file."
+        "description": "Path of the written Markdown file, named after the document."
       },
       {
         "name": "assets_dir",
         "type": "dirpath",
-        "description": "Directory holding the staged image assets."
+        "description": "Folder holding the extracted images."
       },
       {
         "name": "assets",
         "type": "json",
-        "description": "Staged image assets and sibling data files, as a JSON list of paths."
+        "description": "Paths of all extracted images and data files, as a JSON list."
       },
       {
         "name": "data_files",
         "type": "json",
-        "description": "Sibling data files (Excel CSV/JSON), as a JSON list of paths."
+        "description": "Paths of the CSV/JSON files made from Excel sheets; empty for other formats."
       },
       {
         "name": "page_count",
         "type": "int",
-        "description": "Number of pages reported by the converter (0 for non-paged formats)."
+        "description": "Number of PDF pages; 0 for other formats."
       },
       {
         "name": "image_count",
         "type": "int",
-        "description": "Number of images extracted into the asset store."
+        "description": "Number of images saved."
       }
     ]
   },
@@ -116,7 +117,7 @@
       "kind": "path",
       "name": "path",
       "label": "Document",
-      "description": "Document to convert: PDF, Office (DOCX, PPTX, XLSX), JATS/HTML or plain text.",
+      "description": "Document to convert: PDF, Office (DOCX, PPTX, XLSX, DOC, PPT, XLS), JATS XML or text. Required.",
       "role": "BIDIRECTIONAL",
       "datatype": "filepath",
       "default": "",
@@ -126,7 +127,7 @@
       "kind": "path",
       "name": "output_dir",
       "label": "Output folder",
-      "description": "Folder for the Markdown and staged assets; empty writes <stem>_converted beside the document.",
+      "description": "Folder for the results. Empty: a <name>_converted folder next to the document.",
       "role": "BIDIRECTIONAL",
       "datatype": "dirpath",
       "default": "",
@@ -136,7 +137,7 @@
       "kind": "text",
       "name": "settings",
       "label": "Settings",
-      "description": "bobine ConverterConfig overrides as a JSON object; empty or {} uses all defaults.",
+      "description": "JSON object, e.g. {\"routing_mode\":\"never\"} to convert without AI models; {} keeps defaults. Keys used: routing_mode, device, precision, model_precision, model_quantization, table_backend, use_onnx, extract_images, image_mode, render_dpi, formula_dpi; others are ignored.",
       "role": "BIDIRECTIONAL",
       "datatype": "string",
       "default": "{}",
@@ -146,7 +147,7 @@
       "kind": "display",
       "name": "preview",
       "label": "Preview",
-      "description": "Live Markdown preview of the converted document.",
+      "description": "The converted Markdown, shown when conversion finishes.",
       "role": "DISPLAY",
       "datatype": "string",
       "persisted": false,
@@ -157,7 +158,7 @@
       "kind": "progress",
       "name": "progress",
       "label": "Progress",
-      "description": "Conversion progress from 0 to 1, with the current page in the status.",
+      "description": "Share of the work done, from 0 to 1, with a page number for PDFs.",
       "role": "DISPLAY",
       "datatype": "float",
       "persisted": false,

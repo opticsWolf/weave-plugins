@@ -8,8 +8,8 @@
     "name": "Knowledge Query",
     "class": "Brocart",
     "subclass": "Knowledge",
-    "summary": "Ask one Brocart knowledge graph a question and get hits plus a readable context block.",
-    "description": "Asks one OKFgraph knowledge graph a question and hands back both the hits and the text an agent can read: hybrid, vector, keyword or graph mode, top_k hits, one context block. Wire a Knowledge Graph node's handle in, or name a database that is already served.",
+    "summary": "Search one knowledge graph and get the hits plus a readable text block.",
+    "description": "Searches a knowledge graph and returns the hits and the same hits as text for an agent. Wire in a Knowledge Graph node, or name an existing database.",
     "tags": ["brocart", "knowledge", "okfgraph", "search", "memory"],
     "aliases": ["okf_query", "search", "query", "knowledge_query"],
     "icon": "search",
@@ -36,7 +36,7 @@
         "required": false,
         "fallback": null,
         "shape_hint": "the handle a Knowledge Graph node outputs",
-        "description": "The graph to ask; empty means the db_path control is the graph."
+        "description": "Graph to search, from a Knowledge Graph node. Unconnected: the Database control is used."
       },
       {
         "name": "query",
@@ -44,19 +44,19 @@
         "required": true,
         "fallback": null,
         "shape_hint": "the question or search text",
-        "description": "What to look for."
+        "description": "The question or search words. Required."
       }
     ],
     "outputs": [
       {
         "name": "results",
         "type": "list",
-        "description": "The hits in the graph's own order."
+        "description": "The matching rows, best first. In graph mode, the concepts listed under the best hit."
       },
       {
         "name": "context_text",
         "type": "string",
-        "description": "The hits as one plain block an agent can read."
+        "description": "One \"- title: text\" line per hit, without repeats, up to about 4000 characters."
       },
       {
         "name": "count",
@@ -70,7 +70,7 @@
       "kind": "path",
       "name": "db_path",
       "label": "Database",
-      "description": "The graph to query when no graph handle is wired.",
+      "description": "Graph file to search when no Knowledge Graph is wired. It must exist and is opened with the default model at 512 dims.",
       "role": "INTERNAL",
       "datatype": "filepath",
       "persisted": true,
@@ -83,23 +83,23 @@
       "kind": "choice",
       "name": "mode",
       "label": "Mode",
-      "description": "Which arm of the graph to ask.",
+      "description": "What to search. Every mode matches by meaning and by words together.",
       "role": "INTERNAL",
       "datatype": "string",
       "persisted": true,
       "default": "hybrid",
       "options": [
-        {"value": "hybrid", "label": "Hybrid (vector and keyword)", "doc": "The graph's own fused search answer."},
-        {"value": "vector", "label": "Vector only", "doc": "Search chunks with vectors and no graph rerank."},
-        {"value": "keyword", "label": "Keyword only", "doc": "Search concepts by title and description."},
-        {"value": "graph", "label": "Graph neighbourhood", "doc": "Search, then walk the links from the best hit."}
+        {"value": "hybrid", "label": "Hybrid (vector and keyword)", "doc": "Searches whole concepts by meaning and words."},
+        {"value": "vector", "label": "Vector only", "doc": "Searches text chunks. Despite the label, it matches words as well as vectors."},
+        {"value": "keyword", "label": "Keyword only", "doc": "Currently the same search as Hybrid: whole concepts, by meaning and words."},
+        {"value": "graph", "label": "Graph neighbourhood", "doc": "Finds the best chunk, then lists what its concept contains. Links are not followed, so this is usually empty."}
       ]
     },
     {
       "kind": "int",
       "name": "top_k",
       "label": "Top K",
-      "description": "How many hits to ask for.",
+      "description": "Most hits to return, 1 to 100.",
       "role": "INTERNAL",
       "datatype": "int",
       "persisted": true,
@@ -112,7 +112,7 @@
       "kind": "display",
       "name": "status",
       "label": "Status",
-      "description": "Hits and the arm that answered.",
+      "description": "Number of hits, the mode and the database.",
       "role": "DISPLAY",
       "datatype": "str",
       "persisted": false,

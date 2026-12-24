@@ -8,8 +8,8 @@
     "name": "Knowledge Graph",
     "class": "Brocart",
     "subclass": "Knowledge",
-    "summary": "Open or serve one OKFgraph knowledge graph through Brocart and embroider.",
-    "description": "Ensures one OKFgraph knowledge graph is served by Brocart's per-graph okf serve-equivalent owner, with embeddings from embroider. Wire its knowledge output into the other Brocart nodes, or name a database directly.",
+    "summary": "Open or create one OKFgraph knowledge graph for the other Knowledge nodes.",
+    "description": "Opens a graph database, creating it if needed, and keeps a local server running for it; Embroider computes the vectors used for search. Wire the knowledge output into the other Knowledge nodes.",
     "tags": ["brocart", "knowledge", "okfgraph", "graph", "embeddings"],
     "aliases": ["knowledge_graph", "okf_graph", "graph"],
     "icon": "database",
@@ -36,7 +36,7 @@
         "required": false,
         "fallback": null,
         "shape_hint": "list of project roots to search for an existing graph",
-        "description": "Project roots searched for an existing graph (okfgraph.db or .okfgraph/*.db)."
+        "description": "Project folders searched for okfgraph.db or .okfgraph/*.db when no database is named. If none has one, a graph is created in the first."
       },
       {
         "name": "db_path",
@@ -44,7 +44,7 @@
         "required": false,
         "fallback": "control:db_path",
         "shape_hint": "path to a .db file",
-        "description": "The graph database file; wins over roots when wired."
+        "description": "Graph database file to open or create; wins over roots. Unconnected: the Database control is used."
       },
       {
         "name": "bundle_root",
@@ -52,7 +52,7 @@
         "required": false,
         "fallback": "control:bundle_root",
         "shape_hint": "folder for the graph's markdown bundle",
-        "description": "Where the graph's markdown bundle lives; empty uses .okfgraph/bundle beside the database."
+        "description": "Folder for the graph's Markdown files. Empty: .okfgraph/bundle next to the database."
       },
       {
         "name": "embedding_dim",
@@ -60,7 +60,7 @@
         "required": false,
         "fallback": "control:embedding_dim",
         "shape_hint": "one of the ladder widths 32..1024",
-        "description": "Vector width the graph is built at."
+        "description": "Numbers per search vector: 32, 64, 128, 256, 512, 768 or 1024. An existing graph keeps the width it was built with."
       },
       {
         "name": "model_id",
@@ -68,19 +68,19 @@
         "required": false,
         "fallback": "control:model_id",
         "shape_hint": "owner/name model id served by embroider",
-        "description": "Embedding model the graph is pinned to."
+        "description": "Embedding model (owner/name) served by Embroider. An existing graph expects the model it was built with."
       }
     ],
     "outputs": [
       {
         "name": "knowledge",
         "type": "okf_graph",
-        "description": "The graph handle: db_path, url, bundle_root, model_id, embedding_dim, lane and space."
+        "description": "The open graph (database, address, model, width). Wire it into other Knowledge nodes."
       },
       {
         "name": "url",
         "type": "string",
-        "description": "Loopback URL of the okf serve-equivalent owner for this graph."
+        "description": "Address of this graph's server, reachable only from this computer."
       }
     ]
   },
@@ -89,7 +89,7 @@
       "kind": "path",
       "name": "db_path",
       "label": "Database",
-      "description": "The graph database to open or create.",
+      "description": "Graph database file to open or create. Empty: searched for or created under the roots.",
       "role": "BIDIRECTIONAL",
       "datatype": "filepath",
       "persisted": true,
@@ -102,7 +102,7 @@
       "kind": "path",
       "name": "bundle_root",
       "label": "Bundle folder",
-      "description": "Where the graph's markdown bundle lives (empty: .okfgraph/bundle beside the database).",
+      "description": "Folder for the graph's Markdown files. Empty: .okfgraph/bundle next to the database.",
       "role": "BIDIRECTIONAL",
       "datatype": "dirpath",
       "persisted": true,
@@ -114,26 +114,26 @@
       "kind": "choice",
       "name": "embedding_dim",
       "label": "Vector dim",
-      "description": "The vector width stored in the graph.",
+      "description": "Numbers per search vector. Wider keeps more detail but takes more space; fixed once the graph is built.",
       "role": "BIDIRECTIONAL",
       "datatype": "string",
       "persisted": true,
       "default": "512",
       "options": [
-        {"value": "32", "label": "32 dims", "doc": "Smallest Matryoshka width."},
-        {"value": "64", "label": "64 dims", "doc": "Matryoshka width 64."},
-        {"value": "128", "label": "128 dims", "doc": "Matryoshka width 128."},
-        {"value": "256", "label": "256 dims", "doc": "Matryoshka width 256."},
-        {"value": "512", "label": "512 dims", "doc": "Default width."},
-        {"value": "768", "label": "768 dims", "doc": "Matryoshka width 768."},
-        {"value": "1024", "label": "1024 dims", "doc": "Full native width."}
+        {"value": "32", "label": "32 dims", "doc": "Smallest vectors: least space, least detail."},
+        {"value": "64", "label": "64 dims", "doc": "Very small vectors: little space, little detail."},
+        {"value": "128", "label": "128 dims", "doc": "Small vectors: less space, less detail."},
+        {"value": "256", "label": "256 dims", "doc": "Half the size of the default."},
+        {"value": "512", "label": "512 dims", "doc": "The default: a balance of size and detail."},
+        {"value": "768", "label": "768 dims", "doc": "Larger than the default: more detail, more space."},
+        {"value": "1024", "label": "1024 dims", "doc": "Largest vectors: most detail, most space."}
       ]
     },
     {
       "kind": "text",
       "name": "model_id",
       "label": "Embedding model",
-      "description": "The embroider model id the graph's vectors are pinned to.",
+      "description": "Embedding model (owner/name) served by Embroider. Empty: google/embeddinggemma-2.",
       "role": "BIDIRECTIONAL",
       "datatype": "string",
       "persisted": true,
@@ -143,7 +143,7 @@
       "kind": "display",
       "name": "status",
       "label": "Status",
-      "description": "The serving lane and model.",
+      "description": "Server address, model and vector width, or why opening failed.",
       "role": "DISPLAY",
       "datatype": "str",
       "persisted": false,

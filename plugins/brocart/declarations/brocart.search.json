@@ -8,8 +8,8 @@
     "name": "Knowledge Search",
     "class": "Brocart",
     "subclass": "Knowledge",
-    "summary": "Search chunks, concepts or images in one Brocart knowledge graph.",
-    "description": "Calls OKFgraph's search op directly with an explicit target (chunks, concepts or images), rank arm and limit. Use Knowledge Query when you want a readable context block; use this when you want the raw hits.",
+    "summary": "Search chunks, concepts or images in one knowledge graph.",
+    "description": "Returns raw search hits for text chunks, concepts or images. Use Knowledge Query when you want a readable text block instead.",
     "tags": ["brocart", "knowledge", "okfgraph", "search"],
     "aliases": ["search", "knowledge_search", "find"],
     "icon": "list-search",
@@ -36,7 +36,7 @@
         "required": false,
         "fallback": null,
         "shape_hint": "the handle a Knowledge Graph node outputs",
-        "description": "The graph to search; empty means the db_path control is the graph."
+        "description": "Graph to search, from a Knowledge Graph node. Unconnected: the Database control is used."
       },
       {
         "name": "query",
@@ -44,14 +44,14 @@
         "required": true,
         "fallback": null,
         "shape_hint": "the search text",
-        "description": "What to search for."
+        "description": "The search words or question. Required."
       }
     ],
     "outputs": [
       {
         "name": "hits",
         "type": "list",
-        "description": "Search hits in the graph's order."
+        "description": "The matching rows, best first."
       },
       {
         "name": "count",
@@ -65,7 +65,7 @@
       "kind": "path",
       "name": "db_path",
       "label": "Database",
-      "description": "The graph to search when no graph handle is wired.",
+      "description": "Graph file to search when no Knowledge Graph is wired. It must exist and is opened with the default model at 512 dims.",
       "role": "INTERNAL",
       "datatype": "filepath",
       "persisted": true,
@@ -78,41 +78,41 @@
       "kind": "choice",
       "name": "target",
       "label": "Target",
-      "description": "What kind of row to search.",
+      "description": "What to search: text chunks, whole concepts or images.",
       "role": "INTERNAL",
       "datatype": "string",
       "persisted": true,
       "default": "chunks",
       "options": [
-        {"value": "chunks", "label": "Chunks", "doc": "Search the stored text chunks."},
-        {"value": "concepts", "label": "Concepts", "doc": "Search concepts by title and description."},
-        {"value": "images", "label": "Images", "doc": "Search image assets by caption or vision vector."}
+        {"value": "chunks", "label": "Chunks", "doc": "Pieces of documents, matched by meaning and words."},
+        {"value": "concepts", "label": "Concepts", "doc": "Whole documents or notes, matched by meaning and words."},
+        {"value": "images", "label": "Images", "doc": "Stored images, matched by meaning only."}
       ]
     },
     {
       "kind": "choice",
       "name": "rank",
       "label": "Rank",
-      "description": "Whether the graph reranks its hits.",
+      "description": "Whether a second model reorders the hits. Cross-encoder works only with the Concepts target.",
       "role": "INTERNAL",
       "datatype": "string",
       "persisted": true,
       "default": "auto",
       "options": [
         {
-          "value": "auto", "label": "Graph default", "doc": "Let the graph choose its fused ranker."
+          "value": "auto", "label": "Graph default", "doc": "No extra reranking; currently the same as No rerank."
         },
         {
-          "value": "cross", "label": "Cross-encoder", "doc": "Rerank hits with embroider's cross-encoder model."
+          "value": "cross", "label": "Cross-encoder", "doc": "Reorder concept hits with Embroider's reranking model. Fails for Chunks and Images."
         },
-        {"value": "none", "label": "No rerank", "doc": "Return the raw vector or keyword order."}
+        {"value": "none", "label": "No rerank", "doc": "Keep the search's own order."}
       ]
     },
     {
       "kind": "int",
       "name": "limit",
       "label": "Limit",
-      "description": "How many hits to ask for.",
+      "description": "Most hits to return, 1 to 100.",
       "role": "INTERNAL",
       "datatype": "int",
       "persisted": true,
@@ -125,7 +125,7 @@
       "kind": "display",
       "name": "status",
       "label": "Status",
-      "description": "How many hits the search returned.",
+      "description": "Number of hits, the target, the rank and the database.",
       "role": "DISPLAY",
       "datatype": "str",
       "persisted": false,

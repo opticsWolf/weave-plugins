@@ -8,8 +8,8 @@
     "name": "Knowledge Chunks",
     "class": "Brocart",
     "subclass": "Knowledge",
-    "summary": "Read the stored text chunks of one concept in a Brocart graph.",
-    "description": "The chunk view: reads a concept with include=chunks and returns the chunk rows with their text, block type and positions.",
+    "summary": "Read the stored text pieces (chunks) of one concept in a knowledge graph.",
+    "description": "Lists one concept's chunks in document order, each with its text, block type and position.",
     "tags": ["brocart", "knowledge", "okfgraph", "chunks", "view"],
     "aliases": ["chunks", "chunk_view", "concept_chunks"],
     "icon": "list",
@@ -36,7 +36,7 @@
         "required": false,
         "fallback": null,
         "shape_hint": "the handle a Knowledge Graph node outputs",
-        "description": "The graph to read; empty means the db_path control is the graph."
+        "description": "Graph to read, from a Knowledge Graph node. Unconnected: the Database control is used."
       },
       {
         "name": "concept_id",
@@ -44,19 +44,19 @@
         "required": true,
         "fallback": null,
         "shape_hint": "a concept id",
-        "description": "The concept whose chunks to read."
+        "description": "Id of the concept, as returned by Knowledge Query or Knowledge Concepts. Required."
       }
     ],
     "outputs": [
       {
         "name": "chunks",
         "type": "list",
-        "description": "The concept's chunk rows."
+        "description": "One row per chunk: text, block type, order and character offsets."
       },
       {
         "name": "count",
         "type": "int",
-        "description": "How many chunks the concept has."
+        "description": "Number of chunks returned."
       }
     ]
   },
@@ -65,7 +65,7 @@
       "kind": "path",
       "name": "db_path",
       "label": "Database",
-      "description": "The graph to read when no graph handle is wired.",
+      "description": "Graph file to read when no Knowledge Graph is wired. It must exist and is opened with the default model at 512 dims.",
       "role": "INTERNAL",
       "datatype": "filepath",
       "persisted": true,
@@ -78,7 +78,7 @@
       "kind": "display",
       "name": "status",
       "label": "Status",
-      "description": "How many chunks the concept has.",
+      "description": "Number of chunks returned.",
       "role": "DISPLAY",
       "datatype": "str",
       "persisted": false,

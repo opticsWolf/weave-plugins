@@ -8,8 +8,8 @@
     "name": "Knowledge Concepts",
     "class": "Brocart",
     "subclass": "Knowledge",
-    "summary": "Read one concept or list the concepts in a folder of a Brocart graph.",
-    "description": "The concept view: with a concept_id it returns that concept through get_by_id; with no concept_id it lists the concepts under directory_id (empty for the graph root) through list_directory.",
+    "summary": "Read one concept (a stored document or note) or list a folder of a knowledge graph.",
+    "description": "With a concept id, returns that concept. Without one, lists the folders and concepts directly inside the given folder.",
     "tags": ["brocart", "knowledge", "okfgraph", "concept", "view"],
     "aliases": ["concepts", "concept_view", "list_concepts"],
     "icon": "file-text",
@@ -36,7 +36,7 @@
         "required": false,
         "fallback": null,
         "shape_hint": "the handle a Knowledge Graph node outputs",
-        "description": "The graph to read; empty means the db_path control is the graph."
+        "description": "Graph to read, from a Knowledge Graph node. Unconnected: the Database control is used."
       },
       {
         "name": "concept_id",
@@ -44,7 +44,7 @@
         "required": false,
         "fallback": null,
         "shape_hint": "a concept id; empty lists a directory",
-        "description": "The concept to read; leave empty to list directory_id instead."
+        "description": "Id of the concept to read. Empty lists a folder instead."
       },
       {
         "name": "directory_id",
@@ -52,24 +52,24 @@
         "required": false,
         "fallback": null,
         "shape_hint": "a directory concept id; empty is the graph root",
-        "description": "The folder to list when concept_id is empty."
+        "description": "Id of the folder to list when concept_id is empty. Empty lists the top level."
       }
     ],
     "outputs": [
       {
         "name": "concept",
         "type": "dict",
-        "description": "The concept read by get_by_id, or null when listing."
+        "description": "The concept that was read. Null when listing or when the id is unknown."
       },
       {
         "name": "concepts",
         "type": "list",
-        "description": "The directory entries when listing, or an empty list."
+        "description": "Folders and concepts in the listed folder (id, type, title). Empty when reading one concept."
       },
       {
         "name": "count",
         "type": "int",
-        "description": "How many concepts came back (1 for a single concept, else the list length)."
+        "description": "Listing: the number of entries, folders included. Reading: 1 if found, else 0."
       }
     ]
   },
@@ -78,7 +78,7 @@
       "kind": "path",
       "name": "db_path",
       "label": "Database",
-      "description": "The graph to read when no graph handle is wired.",
+      "description": "Graph file to read when no Knowledge Graph is wired. It must exist and is opened with the default model at 512 dims.",
       "role": "INTERNAL",
       "datatype": "filepath",
       "persisted": true,
@@ -91,7 +91,7 @@
       "kind": "display",
       "name": "status",
       "label": "Status",
-      "description": "What the view read.",
+      "description": "The concept or folder read, the count and the database.",
       "role": "DISPLAY",
       "datatype": "str",
       "persisted": false,

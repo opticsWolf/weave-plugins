@@ -8,11 +8,11 @@
     "name": "Knowledge Re-embed",
     "class": "Brocart",
     "subclass": "Knowledge",
-    "summary": "Re-embed every concept and chunk of one Brocart graph through embroider.",
-    "description": "Runs OKFgraph's reembed op on the graph through its brocart server, with optional dry_run and an images policy (strict, reembed or demote). A long re-embed detaches when the host offers a live channel.",
+    "summary": "Recompute every concept and chunk search vector of one knowledge graph.",
+    "description": "Recomputes the graph's vectors with the model it is opened with, for example to move it to another embedding model. The vector width cannot change.",
     "tags": ["brocart", "knowledge", "okfgraph", "reembed", "embeddings"],
     "aliases": ["reembed", "re_embed", "reindex_vectors"],
-    "icon": "refresh-cw",
+    "icon": "refresh-dot",
     "title": "Knowledge Re-embed",
     "version": 1,
     "supersedes": []
@@ -36,7 +36,7 @@
         "required": false,
         "fallback": null,
         "shape_hint": "the handle a Knowledge Graph node outputs",
-        "description": "The graph to re-embed; empty means the db_path control is the graph."
+        "description": "Graph to re-embed, from a Knowledge Graph node. Unconnected: the Database control is used."
       },
       {
         "name": "exec_in",
@@ -51,7 +51,7 @@
       {
         "name": "report",
         "type": "dict",
-        "description": "OKFgraph's reembed report (dry_run, counts, model and images policy)."
+        "description": "Details of the run: dry_run, model, vector width, counts and the plan for images."
       },
       {
         "name": "concepts",
@@ -70,7 +70,7 @@
       "kind": "path",
       "name": "db_path",
       "label": "Database",
-      "description": "The graph to re-embed when no graph handle is wired.",
+      "description": "Graph file to re-embed when no Knowledge Graph is wired. It must exist and is opened with the default model at 512 dims.",
       "role": "INTERNAL",
       "datatype": "filepath",
       "persisted": true,
@@ -83,7 +83,7 @@
       "kind": "bool",
       "name": "dry_run",
       "label": "Dry run",
-      "description": "Count what would be re-embedded without writing vectors.",
+      "description": "On: only count and report what would be re-embedded; nothing is written.",
       "role": "INTERNAL",
       "datatype": "bool",
       "persisted": true,
@@ -93,22 +93,22 @@
       "kind": "choice",
       "name": "images",
       "label": "Images",
-      "description": "How image assets are treated during the re-embed.",
+      "description": "What happens to stored image vectors.",
       "role": "INTERNAL",
       "datatype": "string",
       "persisted": true,
       "default": "strict",
       "options": [
-        {"value": "strict", "label": "Strict", "doc": "Refuse when stored vision vectors cannot answer to the new text model."},
-        {"value": "reembed", "label": "Re-embed images", "doc": "Re-encode image vectors with the vision lane."},
-        {"value": "demote", "label": "Demote to captions", "doc": "Re-encode images from their captions instead of vision vectors."}
+        {"value": "strict", "label": "Strict", "doc": "Keep vectors made from image pixels; stop before writing if they do not work with the new model."},
+        {"value": "reembed", "label": "Re-embed images", "doc": "Recompute them from the images with the image model."},
+        {"value": "demote", "label": "Demote to captions", "doc": "Replace them with vectors made from the image captions."}
       ]
     },
     {
       "kind": "display",
       "name": "status",
       "label": "Status",
-      "description": "What the re-embed did.",
+      "description": "Concepts and chunks re-embedded (or counted), and the database.",
       "role": "DISPLAY",
       "datatype": "str",
       "persisted": false,
