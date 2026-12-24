@@ -18,6 +18,11 @@ described in `RELEASING.md`.
   they run. Saved graphs keep working.
 - Knowledge Search can now rerank chunks with Cross-encoder. With Images it
   says what to change instead of failing inside the search.
+- Knowledge Ingest no longer counts a file as stored when it was not, such as
+  text that is not UTF-8 or has bad front matter.
+- Knowledge Ingest refuses PDF and Office files and says to convert them first.
+  Before, a PDF could be stored as its raw source.
+- Knowledge Ingest accepts file paths that start with `~`.
 
 ## 2026-12-25 — Embroider 0.2.1 and Bobine 0.2.1
 

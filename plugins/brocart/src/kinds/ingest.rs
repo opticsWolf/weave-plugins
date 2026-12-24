@@ -3,6 +3,8 @@
 
 //! `brocart.okf_ingest`: the Knowledge Ingest node moved out of Silk.
 
+use std::fs::File;
+use std::io::Read;
 use std::path::Path;
 
 use serde_json::{json, Map, Value as Json};
@@ -14,6 +16,14 @@ use crate::graphs::{self, GraphOptions};
 
 const DECLARATION: &str = include_str!("../../declarations/brocart.okf_ingest.json");
 const PATH_SUFFIXES: [&str; 6] = ["md", "markdown", "pdf", "bib", "txt", "text"];
+/// PDF and Office suffixes: `import_file` reads text only, so these are refused.
+const DOCUMENT_SUFFIXES: [&str; 14] =
+    ["pdf", "doc", "docx", "docm", "xls", "xlsx", "xlsm", "ppt", "pptx", "pptm", "odt", "ods", "odp", "rtf"];
+const DOCUMENT_REFUSED: &str =
+    "a PDF or Office file cannot be imported: convert it to Markdown or text first";
+/// OKFgraph only logs a file it cannot parse and answers with an empty id.
+const NOT_STORED: &str = "not stored: the file could not be read. Save it as UTF-8 text, and check its \
+                          front matter if it has one";
 const NO_GRAPH: &str = "No knowledge graph connected: wire a brocart.knowledge_graph handle into \
                         'knowledge_graph', or name a database in 'db_path'.";
 
@@ -35,6 +45,7 @@ enum Source {
     File(String),
     Text { text: String, title: String, tags: Vec<String> },
     Missing { path: String, why: String },
+    Document { path: String },
 }
 
 impl Source {
@@ -52,6 +63,13 @@ impl Source {
             Source::Missing { path, why } => {
                 json!({"kind": "missing", "path": path, "ok": false, "why": why, "would": "refuse"})
             }
+            Source::Document { path } => json!({
+                "kind": "file",
+                "path": path,
+                "ok": false,
+                "error": DOCUMENT_REFUSED,
+                "would": "refuse",
+            }),
         }
     }
 }
@@ -86,6 +104,9 @@ fn one_text(text: &str) -> Vec<Source> {
     let expanded = graphs::expand_home(trimmed);
     let path = Path::new(&expanded);
     if path.is_file() {
+        if is_document(path) {
+            return vec![Source::Document { path: trimmed.to_string() }];
+        }
         return vec![Source::File(trimmed.to_string())];
     }
     if looks_like_a_path(trimmed) {
@@ -97,6 +118,25 @@ fn one_text(text: &str) -> Vec<Source> {
     vec![Source::Text { text: trimmed.to_string(), title: title_of(trimmed), tags: Vec::new() }]
 }
 
+/// A PDF or Office file, by its suffix or by its first bytes (a renamed one).
+fn is_document(path: &Path) -> bool {
+    let suffix = path.extension().and_then(|ext| ext.to_str()).unwrap_or_default();
+    if DOCUMENT_SUFFIXES.iter().any(|known| known.eq_ignore_ascii_case(suffix)) {
+        return true;
+    }
+    let mut head = Vec::new();
+    // A file that cannot be opened is left for `import_file` to refuse.
+    if File::open(path).and_then(|file| file.take(8).read_to_end(&mut head)).is_err() {
+        return false;
+    }
+    // `%PDF-1`, not `%PDF`: a note may well start by naming the format.
+    head.starts_with(b"%PDF-1")
+        || head.starts_with(b"%PDF-2")
+        || head.starts_with(b"PK\x03\x04")
+        || head.starts_with(b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1")
+        || head.starts_with(b"{\\rtf")
+}
+
 fn looks_like_a_path(text: &str) -> bool {
     let text = text.trim();
     if text.lines().count() > 1 {
@@ -106,7 +146,7 @@ fn looks_like_a_path(text: &str) -> bool {
         return true;
     }
     let suffix = Path::new(text).extension().and_then(|ext| ext.to_str()).unwrap_or_default();
-    PATH_SUFFIXES.iter().any(|known| known.eq_ignore_ascii_case(suffix))
+    PATH_SUFFIXES.iter().chain(&DOCUMENT_SUFFIXES).any(|known| known.eq_ignore_ascii_case(suffix))
 }
 
 fn from_map(map: &Map<String, Json>) -> Result<Source, String> {
@@ -178,7 +218,7 @@ impl Compute for OkfIngestNode {
             let (op, params) = match source {
                 Source::File(path) => {
                     let mut params = Map::new();
-                    params.insert("file_path".into(), json!(path));
+                    params.insert("file_path".into(), json!(graphs::expand_home(path)));
                     ("import_file", params)
                 }
                 Source::Text { text, title, tags: own } => {
@@ -199,7 +239,7 @@ impl Compute for OkfIngestNode {
                     params.insert("tags".into(), json!(all));
                     ("ingest", params)
                 }
-                Source::Missing { .. } => {
+                Source::Missing { .. } | Source::Document { .. } => {
                     rows.push(source.would());
                     continue;
                 }
@@ -208,6 +248,12 @@ impl Compute for OkfIngestNode {
             if let Some(object) = row.as_object_mut() {
                 object.insert("op".into(), json!(op));
                 match manager.call_op(options.clone(), op, &params, false) {
+                    Ok(answer)
+                        if op == "import_file" && answer["concept_id"].as_str().unwrap_or("").is_empty() =>
+                    {
+                        object.insert("ok".into(), json!(false));
+                        object.insert("error".into(), json!(NOT_STORED));
+                    }
                     Ok(answer) => {
                         object.insert("ok".into(), json!(true));
                         object.insert("answer".into(), answer);
@@ -279,5 +325,17 @@ impl Node for OkfIngestNode {
 
     fn migrate(from_api: u32, state: &str) -> Result<String, String> {
         weave_node::no_migration(Self::KIND, Self::STATE_API, from_api, state)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_missing_document_name_is_not_stored_as_text() {
+        for name in ["no-such-report.docx", "no-such-sheet.XLSX"] {
+            assert!(matches!(one_text(name).as_slice(), [Source::Missing { .. }]), "{name}");
+        }
     }
 }

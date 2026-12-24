@@ -533,6 +533,71 @@ fn cross_rank_reranks_chunks_and_concepts_and_names_the_fix_for_images() {
 }
 
 #[test]
+fn ingest_only_counts_files_that_were_stored() {
+    let stub = StubEmbroider::start();
+    let mut service = Service::start(&stub);
+    let (hello, _) = service.recv(Duration::from_secs(30));
+    assert_eq!(hello["op"], "hello");
+    let dir = tempfile::tempdir().expect("tempdir");
+    let graph = service.compute_ok(
+        "brocart.knowledge_graph",
+        vec![],
+        json!({"db_path": db_path(&dir), "embedding_dim": "512"}),
+    );
+    let handle = output_json(&graph, "knowledge");
+
+    // (file name, bytes, stored, what the refusal says)
+    let cases: [(&str, &[u8], bool, &str); 10] = [
+        ("latin1.txt", b"caf\xe9\n", false, "UTF-8"),
+        ("front.md", b"---\ntitle: 5\n---\n\nbody\n", false, "front matter"),
+        ("binary.pdf", b"%PDF-1.7\n%\xe2\xe3\n\x00\xff", false, "convert it to Markdown"),
+        ("renamed.md", b"%PDF-1.4\n%%EOF\n", false, "convert it to Markdown"),
+        ("letter.DOCX", b"plain words", false, "convert it to Markdown"),
+        ("sheet.txt", b"PK\x03\x04\x14\x00", false, "convert it to Markdown"),
+        ("about.md", b"%PDF is how a PDF file starts.\n", true, ""),
+        ("empty.md", b"", true, ""),
+        ("refs.bib", b"@book{key, title = {A Book}}\n", true, ""),
+        ("good.md", b"A plain note.\n", true, ""),
+    ];
+    let mut paths: Vec<String> = cases
+        .iter()
+        .map(|(name, bytes, ..)| {
+            let path = dir.path().join(name);
+            std::fs::write(&path, bytes).expect("write source");
+            path.to_string_lossy().into_owned()
+        })
+        .collect();
+    // The same file again: unchanged since the import just before.
+    paths.push(paths[9].clone());
+
+    let outputs = service.compute_ok(
+        "brocart.okf_ingest",
+        vec![
+            ("knowledge_graph".to_string(), Value::Json(handle)),
+            ("sources".to_string(), Value::Json(json!(paths))),
+        ],
+        json!({}),
+    );
+    let report = output_json(&outputs, "job_report");
+    let rows = report["sources"].as_array().expect("rows");
+    assert_eq!(rows.len(), 11, "{report}");
+    for (row, (name, _, stored, says)) in rows.iter().zip(&cases) {
+        assert_eq!(row["ok"], *stored, "{name}: {row}");
+        if !stored {
+            assert!(row["error"].as_str().unwrap_or_default().contains(says), "{name}: {row}");
+        }
+        // A file refused before the import says so; the rest were imported.
+        let refused_first = *says == "convert it to Markdown";
+        assert_eq!(row["would"], if refused_first { "refuse" } else { "import" }, "{name}: {row}");
+        assert_eq!(row.get("op").is_none(), refused_first, "{name}: {row}");
+    }
+    assert_eq!(rows[10]["ok"], true, "unchanged file: {report}");
+    assert_eq!(output(&outputs, "ingested_count"), &Value::Int(5), "{report}");
+    assert_eq!(report["ingested"], 5, "{report}");
+    assert_eq!(report["refused"], 6, "{report}");
+}
+
+#[test]
 fn detached_reembed_and_rpc_frames_share_the_service() {
     let stub = StubEmbroider::start();
     let mut service = Service::start(&stub);

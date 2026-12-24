@@ -44,7 +44,7 @@
         "required": false,
         "fallback": null,
         "shape_hint": "paths, text strings or {path,text,title,tags} maps",
-        "description": "File paths (Markdown or plain text; PDF and Office files are not converted), text, or {path} / {text,title,tags} maps. One line containing / or \\ is read as a path."
+        "description": "File paths (Markdown or UTF-8 text; PDF and Office files are refused, so convert them first), text, or {path} / {text,title,tags} maps. One line containing / or \\ is read as a path."
       },
       {
         "name": "exec_in",
@@ -64,7 +64,7 @@
       {
         "name": "job_report",
         "type": "dict",
-        "description": "Totals plus one row per source: its kind, whether it worked, and the graph's answer or error."
+        "description": "Totals plus one row per source: its kind, whether it was stored, and the graph's answer or why not."
       },
       {
         "name": "knowledge_graph",

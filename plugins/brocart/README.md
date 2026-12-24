@@ -121,6 +121,12 @@ as `hybrid`; neither is a vector-only or keyword-only search. `graph` returns
 the best chunk and the concepts linked with its document. `brocart.search`
 reranks chunks and concepts with `rank = cross`, not images.
 
+`brocart.okf_ingest` imports Markdown and UTF-8 text files. It refuses PDF and
+Office files (convert them to Markdown or text first) and counts a file it
+could not read as refused, not stored. The `brocart.import` RPC method passes
+OKFgraph's answer through unchanged: an empty `concept_id` (or `concept_ids`)
+means the file was not stored.
+
 ## RPC methods
 
 `brocart.graphs`, `brocart.ensure`, `brocart.status`, `brocart.close`,
