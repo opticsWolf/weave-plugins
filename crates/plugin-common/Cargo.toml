@@ -8,9 +8,14 @@ authors.workspace = true
 rust-version.workspace = true
 publish = false
 
+[features]
+# Helpers for the plugins' own tests.
+test-support = []
+
 [dependencies]
 axum.workspace = true
 dirs.workspace = true
+libloading.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 weave-node.workspace = true

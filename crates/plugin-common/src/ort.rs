@@ -6,23 +6,86 @@
 //! The plugin archive ships the library beside the binary (or in `lib/` under
 //! that directory). The lookup order is explicit:
 //!
-//! 1. `ORT_DYLIB_PATH`, when set and non-empty (bobine's supervisor points it
-//!    at embroider's install directory);
-//! 2. the binary's own directory;
-//! 3. `<binary dir>/lib/`.
+//! 1. `ORT_DYLIB_PATH`, when set and non-empty;
+//! 2. the binary's own directory, then `<binary dir>/lib/`;
+//! 3. the plugin's install directory: Weave starts a copy of the binary from
+//!    another folder, so its own directory need not be where it is installed.
 //!
-//! When none of those names a library the caller keeps embroider's default
-//! search (the process environment's `PATH`/pip layout) rather than failing.
+//! There is no fallback to the system's search. That finds whatever library
+//! has the name: Windows 11 has ONNX Runtime 1.17 in `System32`. For the same
+//! reason a library is asked for its version ([`check_library`]) before `ort`
+//! loads it.
 
+use std::ffi::{c_char, c_void, CStr};
 use std::path::{Path, PathBuf};
+
+/// The oldest ONNX Runtime 1.x the pinned `ort` crate can use. The release
+/// archives ship exactly this one (`.github/workflows/release.yml`).
+pub const MIN_MINOR: u32 = 28;
 
 /// Environment variable naming an explicit ONNX Runtime library.
 pub const ORT_DYLIB_ENV: &str = "ORT_DYLIB_PATH";
 
-/// The library for the current platform from [`find_ort_library_with`]'s
-/// environment lookup and *exe_dir*.
-pub fn find_ort_library(exe_dir: &Path) -> Option<PathBuf> {
-    find_ort_library_with(std::env::var(ORT_DYLIB_ENV).ok().as_deref(), exe_dir)
+/// The start of `OrtApiBase`, ONNX Runtime's one exported entry point.
+#[repr(C)]
+struct OrtApiBase {
+    get_api: unsafe extern "system" fn(u32) -> *const c_void,
+    get_version_string: unsafe extern "system" fn() -> *const c_char,
+}
+
+/// The version of the ONNX Runtime library at *path*, when `ort` can use it.
+/// Otherwise what is wrong with it, for the person to read.
+///
+/// The library stays loaded: `ort` is about to load the same file.
+pub fn check_library(path: &Path) -> Result<String, String> {
+    let shown = path.display();
+    if !path.is_file() {
+        return Err(format!("'{shown}' is not a file"));
+    }
+    // SAFETY: loads the library this process is about to use, and calls the
+    // entry point ONNX Runtime has kept stable since 1.0.
+    let version = unsafe {
+        let library =
+            libloading::Library::new(path).map_err(|err| format!("'{shown}' cannot be loaded: {err}"))?;
+        let base = {
+            let entry: libloading::Symbol<unsafe extern "system" fn() -> *const OrtApiBase> = library
+                .get(b"OrtGetApiBase")
+                .map_err(|_| format!("'{shown}' is not an ONNX Runtime library"))?;
+            entry()
+        };
+        if base.is_null() {
+            return Err(format!("'{shown}' gives no ONNX Runtime API"));
+        }
+        let version = CStr::from_ptr(((*base).get_version_string)()).to_string_lossy().into_owned();
+        std::mem::forget(library);
+        version
+    };
+    let mut parts = version.split('.').map(|part| part.parse::<u32>().unwrap_or(0));
+    if parts.next() == Some(1) && parts.next().is_some_and(|minor| minor >= MIN_MINOR) {
+        Ok(version)
+    } else {
+        Err(format!("'{shown}' is ONNX Runtime {version}, but 1.{MIN_MINOR} or newer is needed"))
+    }
+}
+
+/// The library filename for this platform.
+pub fn platform_library_name() -> &'static str {
+    if cfg!(windows) {
+        "onnxruntime.dll"
+    } else if cfg!(target_os = "macos") {
+        "libonnxruntime.dylib"
+    } else {
+        "libonnxruntime.so"
+    }
+}
+
+/// Locate the library as [`find_ort_library_with`], then in the plugin's
+/// *installs* (`bin/`, `lib/` and the folder itself).
+pub fn find_shipped_library(env: Option<&str>, exe_dir: &Path, installs: &[PathBuf]) -> Option<PathBuf> {
+    find_ort_library_with(env, exe_dir).or_else(|| {
+        let mut dirs = installs.iter().flat_map(|dir| [dir.join("bin"), dir.join("lib"), dir.clone()]);
+        dirs.find_map(|dir| library_in_dir(&dir))
+    })
 }
 
 /// Locate the ONNX Runtime library in the explicit lookup order.
@@ -122,15 +185,49 @@ fn versioned_files(dir: &Path, prefix: &str, suffix: &str) -> Vec<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_support::stub_onnx_runtime;
 
-    fn platform_library_name() -> &'static str {
-        if cfg!(windows) {
-            "onnxruntime.dll"
-        } else if cfg!(target_os = "macos") {
-            "libonnxruntime.dylib"
-        } else {
-            "libonnxruntime.so"
+    #[test]
+    fn a_library_is_refused_when_it_is_too_old_or_no_onnx_runtime() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let usable = stub_onnx_runtime(&dir.path().join("a"), "1.28.0");
+        assert_eq!(check_library(&usable).as_deref(), Ok("1.28.0"));
+        let newer = stub_onnx_runtime(&dir.path().join("b"), "1.31.2");
+        assert_eq!(check_library(&newer).as_deref(), Ok("1.31.2"));
+
+        let old = stub_onnx_runtime(&dir.path().join("c"), "1.17.1");
+        let error = check_library(&old).unwrap_err();
+        assert!(error.contains("1.17.1") && error.contains("1.28 or newer"), "{error}");
+        assert!(error.contains(&old.display().to_string()), "it names the file: {error}");
+
+        let text = dir.path().join("text");
+        std::fs::write(&text, "not a library").unwrap();
+        assert!(check_library(&text).unwrap_err().contains("cannot be loaded"));
+        assert!(check_library(&dir.path().join("gone")).unwrap_err().contains("not a file"));
+    }
+
+    #[test]
+    fn the_install_directory_is_searched_after_the_binarys_own() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let (exe, install) = (dir.path().join("copy"), dir.path().join("installed"));
+        for folder in [exe.clone(), install.join("bin")] {
+            std::fs::create_dir_all(folder).unwrap();
         }
+        let installs = [dir.path().join("absent"), install.clone()];
+        assert_eq!(find_shipped_library(None, &exe, &installs), None);
+        let shipped = install.join("bin").join(platform_library_name());
+        std::fs::write(&shipped, "x").unwrap();
+        assert_eq!(find_shipped_library(None, &exe, &installs), Some(shipped));
+        let own = exe.join(platform_library_name());
+        std::fs::write(&own, "x").unwrap();
+        assert_eq!(find_shipped_library(None, &exe, &installs), Some(own));
+        assert_eq!(find_shipped_library(Some("named"), &exe, &installs), Some("named".into()));
+    }
+
+    #[test]
+    fn the_release_ships_the_version_the_check_asks_for() {
+        let release = include_str!("../../../.github/workflows/release.yml");
+        assert!(release.contains(&format!("releases/download/v1.{MIN_MINOR}.")), "bump both together");
     }
 
     #[test]

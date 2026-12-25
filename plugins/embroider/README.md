@@ -140,12 +140,23 @@ it always binds its own port and writes its record.
 `ort` is linked with `load-dynamic`. The plugin archive ships the library next
 to the binary (or in `lib/` under it). The lookup order is explicit:
 
-1. `ORT_DYLIB_PATH`, when set and non-empty (bobine's supervisor points it at
-   embroider's install directory);
+1. `ORT_DYLIB_PATH`, when set and non-empty;
 2. the binary's own directory (`onnxruntime.dll`, `libonnxruntime.dylib`,
    `libonnxruntime.so*`);
 3. `<binary dir>/lib/`;
-4. otherwise embroider's default search (environment `PATH` / pip layout).
+4. the plugin's install directory (its `bin/`, `lib/`, then the folder itself):
+   `WEAVE_PLUGIN_DIR` when Weave sets it, then
+   `~/.weave/plugins/opticswolf/embroider/`. Weave runs a copy of the binary
+   from another folder, so its own directory need not hold the library.
+
+There is no fallback to the system's search or a pip install: Windows 11 has
+an ONNX Runtime 1.17 of its own in `System32`, which `ort` cannot use. To use
+another build, such as one for CUDA, name it in `ORT_DYLIB_PATH`.
+
+The library found is asked for its version before anything is served; 1.28 or
+newer is needed. Without a usable one the host stops with exit code 3 and says
+which file is wrong and what to do. Under Weave the same text is the reason the
+plugins dialog gives. `/health` reports the library's version as `ort_version`.
 
 ## Flags
 

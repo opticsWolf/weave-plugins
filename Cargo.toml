@@ -64,6 +64,9 @@ tokio = { version = "1.53", default-features = false }
 tempfile = "3"
 futures = { version = "0.3", default-features = false }
 
+# Asks an ONNX Runtime library for its version before `ort` loads it.
+libloading = "0.8"
+
 # Per-user state directory for plugin discovery files.
 dirs = "6"
 libc = "0.2"

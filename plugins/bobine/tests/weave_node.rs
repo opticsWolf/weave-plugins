@@ -29,13 +29,11 @@ impl Service {
     fn start() -> Service {
         let temp = tempfile::tempdir().expect("tempdir");
         let state_dir = temp.path().join("state");
-        let dummy_ort = temp.path().join("ort-dummy");
-        std::fs::write(&dummy_ort, b"not a real ONNX Runtime library").unwrap();
         let mut child = Command::new(env!("CARGO_BIN_EXE_bobine-plugin"))
             .arg("--weave-node")
             .env("RUST_BACKTRACE", "1")
             .env("WEAVE_PLUGINS_STATE_DIR", &state_dir)
-            .env("ORT_DYLIB_PATH", &dummy_ort)
+            .env("ORT_DYLIB_PATH", harness::stub_ort())
             .env_remove("BOBINE_PLUGIN_TOKEN")
             .env_remove("SILK_ONNX_TOKEN")
             .stdin(Stdio::piped())

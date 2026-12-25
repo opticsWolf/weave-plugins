@@ -75,7 +75,7 @@ falling back to `SILK_ONNX_TOKEN`. The token is never logged or published;
 Bobine does not ship ONNX Runtime again. At startup the host resolves the
 shared library in this order:
 
-1. `ORT_DYLIB_PATH`, when set (must name an existing file);
+1. `ORT_DYLIB_PATH`, when set (must name a usable library);
 2. the installed `opticswolf/embroider` plugin directory,
    `$WEAVE_USER_PLUGIN_DIR/opticswolf/embroider/` when set, otherwise
    `<home>/.weave/plugins/opticswolf/embroider/` (Weave's plugin install
@@ -88,9 +88,9 @@ and `/health` reports `ort_dylib`, `ort_dylib_exists` and `ort_source`
 (`env` or `embroider`).
 
 Both `bobine` 0.13 and `embroider` 0.17.1 pin `ort =2.0.0-rc.13`.
-`ort` 2.0-rc.13 exposes no version string through its public API, so
-`/health` reports `"ort_version": null` alongside `ort_crate_version`, and
-relies on ort's own API-version check when the first session loads the library.
+The library is asked for its version at startup, before anything is served:
+1.28 or newer is needed, and an older one stops the host with a message naming
+the file. `/health` reports it as `ort_version`, alongside `ort_crate_version`.
 
 ## Discovery file
 

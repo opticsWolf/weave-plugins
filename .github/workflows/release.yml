@@ -332,9 +332,27 @@ jobs:
             test -f "$smoke/bin/$ort_lib"
             test -f "$smoke/LICENSES/onnxruntime-LICENSE.txt"
             test -f "$smoke/LICENSES/onnxruntime-ThirdPartyNotices.txt"
-            # The archive must resolve its own bundled ORT library.
-            unset ORT_DYLIB_PATH
-            "$bin" --listen 127.0.0.1:0 > "$smoke/embroider.stdout" 2> "$smoke/embroider.stderr" &
+            # Weave runs a copy of the program from another folder. The copy
+            # must use the library in the archive, never one the system has
+            # (Windows has an old one in System32), and compute with it.
+            unset ORT_DYLIB_PATH WEAVE_PLUGIN_DIR
+            lone="$(mktemp -d)"
+            cp "$bin" "$lone/"
+            install="$(cd "$smoke" && pwd)"
+            nowhere="$lone/nowhere"
+            if command -v cygpath >/dev/null 2>&1; then
+              install="$(cygpath -w "$install")"
+              nowhere="$(cygpath -w "$nowhere")"
+            fi
+            code=0
+            WEAVE_USER_PLUGIN_DIR="$nowhere" "$lone/embroider${ext}" --listen 127.0.0.1:0 \
+              > "$lone/stdout" 2> "$lone/stderr" || code=$?
+            cat "$lone/stderr"
+            [ "$code" = "3" ] || { echo "without its library embroider must stop with 3, not $code" >&2; exit 1; }
+            grep -Fq "ONNX Runtime not found" "$lone/stderr"
+
+            WEAVE_PLUGIN_DIR="$install" "$lone/embroider${ext}" --listen 127.0.0.1:0 \
+              > "$smoke/embroider.stdout" 2> "$smoke/embroider.stderr" &
             host_pid=$!
             cleanup() { kill "$host_pid" 2>/dev/null || true; }
             trap cleanup EXIT
@@ -373,8 +391,20 @@ jobs:
           assert os.path.normcase(os.path.realpath(dylib)) == os.path.normcase(os.path.realpath(expected)), (
               f"embroider reported {dylib!r}, expected bundled {expected!r}"
           )
+          assert str(health.get("ort_version", "")).startswith("1.28."), health
           print(f"health reports bundled ORT at {dylib}")
           ' "$bin_dir" "$ort_lib"
+            # One real computation, with the smallest model embroider serves
+            # (a 23 MB reranker): a health report alone opens no session.
+            ranked="$(curl -fsS --max-time 300 -X POST -H 'Content-Type: application/json' \
+              -d '{"model":"cross-encoder/ms-marco-MiniLM-L-6-v2","query":"What is the capital of France?","documents":["Bananas are yellow.","Paris is the capital of France."]}' \
+              "$url/v1/rerank")" || { cat "$smoke/embroider.stderr" >&2; exit 1; }
+            echo "$ranked"
+          printf '%s' "$ranked" | "$py" -c '
+          import json, sys
+          best = max(json.load(sys.stdin)["results"], key=lambda row: row["relevance_score"])
+          assert best["index"] == 1, best
+          '
             curl -fsS -X POST -H 'Content-Type: application/json' -d '{}' "$url/admin/shutdown" >/dev/null
             stopped=0
             for ((i = 0; i < 80; i++)); do

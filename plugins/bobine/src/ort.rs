@@ -45,6 +45,8 @@ impl OrtSource {
 pub struct ResolvedOrt {
     pub dylib: PathBuf,
     pub source: OrtSource,
+    /// The version the library says it is, checked against what `ort` needs.
+    pub version: String,
 }
 
 /// Resolve ONNX Runtime and point `ORT_DYLIB_PATH` at it.
@@ -57,13 +59,19 @@ pub fn resolve() -> Result<ResolvedOrt, String> {
         if !path.is_file() {
             return Err(format!("ORT_DYLIB_PATH points at '{}', which is not a file", path.display()));
         }
+        let version = plugin_common::ort::check_library(&path).map_err(|why| {
+            format!("ONNX Runtime cannot be used: {why}. ORT_DYLIB_PATH names it: correct or remove that.")
+        })?;
         point_ort_at(&path);
-        return Ok(ResolvedOrt { dylib: path, source: OrtSource::Env });
+        return Ok(ResolvedOrt { dylib: path, source: OrtSource::Env, version });
     }
     let install = embroider_install_dir().ok_or_else(|| missing_message(None))?;
     let dylib = find_library_in(&install).ok_or_else(|| missing_message(Some(&install)))?;
+    let version = plugin_common::ort::check_library(&dylib).map_err(|why| {
+        format!("ONNX Runtime cannot be used: {why}. Update or reinstall the {EMBROIDER_PLUGIN} plugin.")
+    })?;
     point_ort_at(&dylib);
-    Ok(ResolvedOrt { dylib, source: OrtSource::Embroider })
+    Ok(ResolvedOrt { dylib, source: OrtSource::Embroider, version })
 }
 
 fn point_ort_at(path: &Path) {
@@ -138,16 +146,7 @@ pub fn is_library_name(name: &str) -> bool {
     }
 }
 
-/// The library filename for this platform, for messages and tests.
-pub fn platform_library_name() -> &'static str {
-    if cfg!(windows) {
-        "onnxruntime.dll"
-    } else if cfg!(target_os = "macos") {
-        "libonnxruntime.dylib"
-    } else {
-        "libonnxruntime.so"
-    }
-}
+pub use plugin_common::ort::platform_library_name;
 
 fn missing_message(install: Option<&Path>) -> String {
     match install {

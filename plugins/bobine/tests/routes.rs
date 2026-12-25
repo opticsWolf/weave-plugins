@@ -67,7 +67,7 @@ fn health_reports_bobine_versions_ort_and_no_warm_converters() {
     assert_eq!(health["crate_version"], "0.2.0");
     assert_eq!(health["bobine_version"], "0.13.0");
     assert_eq!(health["embroider_version"], "0.17.1");
-    assert_eq!(health["ort_version"], serde_json::Value::Null);
+    assert_eq!(health["ort_version"], "1.28.0");
     assert_eq!(health["ort_crate_version"], "2.0.0-rc.13");
     let dylib = health["ort_dylib"].as_str().expect("ort_dylib");
     assert!(PathBuf::from(dylib).is_file(), "ort_dylib exists: {dylib}");
@@ -336,6 +336,21 @@ fn ort_dylib_path_pointing_at_a_missing_file_is_refused() {
 }
 
 #[test]
+fn an_onnx_runtime_that_is_too_old_is_refused_naming_both_versions() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let old = plugin_common::test_support::stub_onnx_runtime(dir.path(), "1.17.1");
+    let output = raw_binary()
+        .args(["--listen", "127.0.0.1:0"])
+        .env("ORT_DYLIB_PATH", &old)
+        .env("WEAVE_PLUGINS_STATE_DIR", dir.path().join("state"))
+        .output()
+        .expect("cannot run the binary");
+    assert_eq!(output.status.code(), Some(3), "{output:?}");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("1.17.1") && stderr.contains("1.28 or newer"), "{stderr}");
+}
+
+#[test]
 fn ort_resolves_from_the_embroider_plugin_directory() {
     let home = tempfile::tempdir().expect("tempdir");
     let library = home
@@ -346,8 +361,7 @@ fn ort_resolves_from_the_embroider_plugin_directory() {
         .join("embroider")
         .join("bin")
         .join(platform_library_name());
-    std::fs::create_dir_all(library.parent().unwrap()).unwrap();
-    std::fs::write(&library, b"not a real ONNX Runtime library").unwrap();
+    plugin_common::test_support::stub_onnx_runtime(library.parent().unwrap(), "1.28.0");
     let home_text = home.path().to_string_lossy().into_owned();
     let host = Host::start_custom(
         &["--listen", "127.0.0.1:0", "--device", "cpu"],
@@ -367,8 +381,7 @@ fn user_plugin_dir_env_overrides_home_for_ort() {
     let home = tempfile::tempdir().expect("home tempdir");
     let root = tempfile::tempdir().expect("plugin root tempdir");
     let library = root.path().join("opticswolf").join("embroider").join("bin").join(platform_library_name());
-    std::fs::create_dir_all(library.parent().unwrap()).unwrap();
-    std::fs::write(&library, b"not a real ONNX Runtime library").unwrap();
+    plugin_common::test_support::stub_onnx_runtime(library.parent().unwrap(), "1.28.0");
     let home_text = home.path().to_string_lossy().into_owned();
     let root_text = root.path().to_string_lossy().into_owned();
     let host = Host::start_custom(

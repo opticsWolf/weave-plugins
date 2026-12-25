@@ -5,6 +5,19 @@ described in `RELEASING.md`.
 
 ## Unreleased
 
+### Embroider and Bobine
+
+- Embroider finds its ONNX Runtime when Weave starts it. Weave runs a copy of
+  the program from another folder; there Embroider did not find the library it
+  ships, loaded Windows' own older one, and every embedding failed. It now also
+  looks where the plugin is installed, and never uses the system's library.
+- Both check the version of ONNX Runtime before they start. If it is missing or
+  too old they say which file, which version and what to do, and Weave shows
+  that text. `/health` and the discovery file report the version.
+- An Embroider built from source no longer picks up an ONNX Runtime from `PATH`
+  or a pip install by itself: name it in `ORT_DYLIB_PATH`.
+- The release test runs Embroider as Weave does, and computes with it.
+
 ### Brocart and Bobine
 
 - Clearer help text on every node's settings, inputs and outputs. Several

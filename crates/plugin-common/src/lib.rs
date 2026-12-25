@@ -27,6 +27,8 @@ pub mod discovery;
 pub mod http;
 pub mod ort;
 pub mod service;
+#[cfg(any(test, feature = "test-support"))]
+pub mod test_support;
 
 /// The plugin set install root: `$WEAVE_USER_PLUGIN_DIR` when set and
 /// non-empty (the layout `WRITING_A_PLUGIN.md` documents), otherwise

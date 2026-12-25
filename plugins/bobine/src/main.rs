@@ -239,6 +239,10 @@ fn main() -> ExitCode {
         Ok(resolved) => resolved,
         Err(message) => {
             eprintln!("bobine-plugin: {message}");
+            if matches!(options.mode, Mode::WeaveNode) {
+                let _ =
+                    plugin_common::service::refuse(env!("CARGO_PKG_NAME"), version::CRATE_VERSION, &message);
+            }
             return ExitCode::from(3);
         }
     };
@@ -311,11 +315,12 @@ fn make_pool(options: &Options) -> Arc<ConverterPool> {
 /// Publish `<state_dir>/bobine.json` after the listener is bound, using the
 /// shared `plugin-common` discovery convention (`WEAVE_PLUGINS_STATE_DIR`,
 /// falling back to the platform state directory).
-fn publish_discovery(address: &SocketAddr) -> Result<RecordGuard, String> {
+fn publish_discovery(address: &SocketAddr, ort_version: &str) -> Result<RecordGuard, String> {
     let guard = RecordGuard::new(SERVICE_NAME, std::process::id());
     let mut entry =
         ServiceRecord::new(format!("http://{address}"), std::process::id(), version::CRATE_VERSION);
     entry.engine_version = Some(version::BOBINE_VERSION.to_string());
+    entry.ort_version = Some(ort_version.to_string());
     guard.publish(&entry).map_err(|err| format!("cannot publish discovery record: {err}"))?;
     Ok(guard)
 }
@@ -343,6 +348,7 @@ fn serve_standalone(
                 stop.send_replace(true);
             });
         }
+        let ort_version = ort.version.clone();
         let pool = make_pool(&options);
         node::install_pool(Arc::clone(&pool));
         let app = Arc::new(routes::App {
@@ -355,7 +361,7 @@ fn serve_standalone(
             shutdown,
             service_mode: false,
         });
-        let discovery = publish_discovery(&address)?;
+        let discovery = publish_discovery(&address, &ort_version)?;
 
         // One line, one JSON object: a manager reads the port and the pid and
         // never parses a log.
@@ -386,6 +392,7 @@ fn serve_standalone(
 }
 
 fn serve_weave_node(options: Options, token: Option<Arc<str>>, ort: ort::ResolvedOrt) -> Result<(), String> {
+    let ort_version = ort.version.clone();
     let pool = make_pool(&options);
     node::install_pool(Arc::clone(&pool));
     let (shutdown, stop) = tokio::sync::watch::channel(false);
@@ -458,7 +465,7 @@ fn serve_weave_node(options: Options, token: Option<Arc<str>>, ort: ort::Resolve
     };
     // Published after the bind and before the service loop answers: a host
     // that reads the record can already reach `/health`.
-    let discovery = match publish_discovery(&address) {
+    let discovery = match publish_discovery(&address, &ort_version) {
         Ok(discovery) => discovery,
         Err(message) => {
             let _ = shutdown.send(true);
