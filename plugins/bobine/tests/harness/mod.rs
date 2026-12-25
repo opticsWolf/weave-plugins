@@ -18,6 +18,19 @@ use std::time::{Duration, Instant};
 
 use tempfile::TempDir;
 
+/// A stand-in for ONNX Runtime 1.28, built once per test program: the hosts
+/// check the library's version before they start, and these tests open no
+/// session.
+pub fn stub_ort() -> &'static std::path::Path {
+    static STUB: std::sync::OnceLock<(tempfile::TempDir, PathBuf)> = std::sync::OnceLock::new();
+    let (_, library) = STUB.get_or_init(|| {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let library = plugin_common::test_support::stub_onnx_runtime(dir.path(), "1.28.0");
+        (dir, library)
+    });
+    library
+}
+
 /// A running `bobine-plugin` standalone host.
 pub struct Host {
     child: Child,
@@ -86,14 +99,12 @@ impl Host {
                 state_dir = PathBuf::from(value);
             }
         }
-        let dummy_ort = temp.path().join("ort-dummy");
-        std::fs::write(&dummy_ort, b"not a real ONNX Runtime library").expect("write dummy ORT");
         let mut command = Command::new(env!("CARGO_BIN_EXE_bobine-plugin"));
         command
             .args(args)
             .env("RUST_BACKTRACE", "1")
             .env("WEAVE_PLUGINS_STATE_DIR", &state_dir)
-            .env("ORT_DYLIB_PATH", &dummy_ort)
+            .env("ORT_DYLIB_PATH", stub_ort())
             .env_remove("BOBINE_PLUGIN_TOKEN")
             .env_remove("SILK_ONNX_TOKEN")
             .stdout(Stdio::piped())

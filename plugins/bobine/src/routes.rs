@@ -142,11 +142,9 @@ async fn health(State(app): State<Arc<App>>) -> Json<Value> {
         "crate_version": version::CRATE_VERSION,
         "bobine_version": version::BOBINE_VERSION,
         "embroider_version": version::EMBROIDER_VERSION,
-        // `ort` 2.0-rc exposes no version string through its public API; the
-        // dylib this process would load is the honest answer instead. Both
-        // bobine 0.13 and embroider 0.17.1 pin `ort =2.0.0-rc.13`, and ort's
-        // own API-version check refuses a mismatched library on load.
-        "ort_version": Value::Null,
+        // What the library itself says; both bobine 0.13 and embroider 0.17.1
+        // pin `ort =2.0.0-rc.13`.
+        "ort_version": app.ort.version,
         "ort_crate_version": version::ORT_CRATE_VERSION,
         "ort_dylib": app.ort.dylib.to_string_lossy(),
         "ort_dylib_exists": app.ort.dylib.is_file(),

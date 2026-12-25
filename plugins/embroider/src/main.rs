@@ -51,6 +51,7 @@ use std::time::Duration;
 use embroider::{DeviceReq, Precision};
 use plugin_common::admin;
 use plugin_common::discovery::{self, RecordGuard, ServiceRecord};
+use plugin_common::ort::{find_shipped_library, ORT_DYLIB_ENV};
 use serde_json::{json, Value};
 
 /// Discovery record name: `<state_dir>/weave-plugins/embroider.json`.
@@ -153,6 +154,13 @@ fn main() -> ExitCode {
             return ExitCode::from(2);
         }
     };
+    let ort = match resolve_onnx_runtime() {
+        Ok(ort) => ort,
+        Err(message) => {
+            eprintln!("embroider: {message}");
+            return ExitCode::from(3);
+        }
+    };
     let runtime = match tokio::runtime::Builder::new_multi_thread().enable_all().build() {
         Ok(runtime) => runtime,
         Err(err) => {
@@ -160,7 +168,7 @@ fn main() -> ExitCode {
             return ExitCode::from(3);
         }
     };
-    match runtime.block_on(serve(options, token)) {
+    match runtime.block_on(serve(options, token, ort)) {
         Ok(()) => ExitCode::SUCCESS,
         Err(message) => {
             eprintln!("embroider: {message}");
@@ -359,26 +367,43 @@ fn registry_ids() -> Vec<String> {
     ids
 }
 
-/// Set up ONNX Runtime with the explicit library lookup order:
-/// `ORT_DYLIB_PATH`, then the binary's own directory, then `<binary dir>/lib`.
-/// No bundled library falls through to embroider's default lookup.
-fn configure_onnx_runtime() -> Result<Value, String> {
-    let exe_dir = std::env::current_exe().ok().and_then(|exe| exe.parent().map(Path::to_path_buf));
-    let found = match exe_dir.as_deref() {
-        Some(dir) => plugin_common::ort::find_ort_library(dir),
-        None => plugin_common::ort::find_ort_library_with(
-            std::env::var("ORT_DYLIB_PATH").ok().as_deref(),
-            Path::new(""),
-        ),
-    };
-    let report = match found {
-        Some(path) => {
-            let text = path.to_string_lossy();
-            embroider::configure_runtime(Some(&text), &[]).map_err(|err| format!("{err:#}"))?
-        }
-        None => embroider::configure_runtime(None, &[]).map_err(|err| format!("{err:#}"))?,
-    };
-    Ok(report)
+/// The ONNX Runtime library this process uses, and the version it says it is.
+struct OnnxRuntime {
+    path: PathBuf,
+    version: String,
+}
+
+/// Find ONNX Runtime where it was shipped (see [`plugin_common::ort`]) and
+/// check its version. Never the system's: without a usable library this host
+/// has nothing to serve, so the caller stops and says why.
+fn resolve_onnx_runtime() -> Result<OnnxRuntime, String> {
+    let exe_dir =
+        std::env::current_exe().ok().and_then(|exe| exe.parent().map(Path::to_path_buf)).unwrap_or_default();
+    // Weave names the set's folder in `WEAVE_PLUGIN_DIR`. Weave 0.3.0 does
+    // not yet: there its install layout says where this plugin is.
+    let installs: Vec<PathBuf> = std::env::var_os("WEAVE_PLUGIN_DIR")
+        .filter(|dir| !dir.is_empty())
+        .map(PathBuf::from)
+        .into_iter()
+        .chain(plugin_common::user_plugin_dir("opticswolf/embroider"))
+        .collect();
+    let named = std::env::var(ORT_DYLIB_ENV).ok();
+    let path = find_shipped_library(named.as_deref(), &exe_dir, &installs).ok_or_else(|| {
+        format!(
+            "ONNX Runtime not found: {} is neither beside this program ('{}') nor in the installed \
+             opticswolf/embroider plugin. Install the plugin again, or name the library in {ORT_DYLIB_ENV}.",
+            plugin_common::ort::platform_library_name(),
+            exe_dir.display()
+        )
+    })?;
+    let version = plugin_common::ort::check_library(&path).map_err(|why| {
+        let hint = match named.filter(|name| !name.trim().is_empty()) {
+            Some(_) => format!("It is named in {ORT_DYLIB_ENV}: correct or remove that."),
+            None => "Install the opticswolf/embroider plugin again.".to_string(),
+        };
+        format!("ONNX Runtime cannot be used: {why}. {hint}")
+    })?;
+    Ok(OnnxRuntime { path, version })
 }
 
 /// What [`start_host`] has bound and published, before the caller announces or
@@ -396,17 +421,13 @@ struct RunningHost {
 async fn start_host(
     options: &Options,
     token: Option<Arc<str>>,
+    ort: OnnxRuntime,
     service_mode: bool,
 ) -> Result<RunningHost, String> {
     // Once, before the first session: the device policy lives in this call's
     // env (`ORT_DYLIB_PATH`) and the report rides `/health`.
-    let report = match configure_onnx_runtime() {
-        Ok(report) => report,
-        Err(err) => {
-            eprintln!("embroider: ONNX Runtime is not configured: {err}");
-            json!({"error": err})
-        }
-    };
+    let report = embroider::configure_runtime(Some(&ort.path.to_string_lossy()), &[])
+        .map_err(|err| format!("ONNX Runtime is not configured: {err:#}"))?;
     let host = identity::Host {
         device: options.device,
         precision: options.precision,
@@ -426,6 +447,7 @@ async fn start_host(
         declared: options.models.clone(),
         host,
         runtime: report,
+        ort_version: ort.version.clone(),
         bound: address,
         token,
         shutdown,
@@ -440,8 +462,7 @@ async fn start_host(
         pid: std::process::id(),
         version: env!("CARGO_PKG_VERSION").to_string(),
         engine_version: Some(identity::ENGINE_VERSION.to_string()),
-        // ort 2.0-rc exposes no version string through its public API.
-        ort_version: None,
+        ort_version: Some(ort.version),
         started_at: discovery::unix_secs(),
     };
     if let Err(err) = record.publish(&entry) {
@@ -451,8 +472,9 @@ async fn start_host(
 }
 
 /// Standalone `--listen` mode.
-async fn serve(options: Options, token: Option<Arc<str>>) -> Result<(), String> {
-    let RunningHost { app, listener, address, stop, record } = start_host(&options, token, false).await?;
+async fn serve(options: Options, token: Option<Arc<str>>, ort: OnnxRuntime) -> Result<(), String> {
+    let RunningHost { app, listener, address, stop, record } =
+        start_host(&options, token, ort, false).await?;
     // Before the first request is served: a host whose parent is already gone
     // must not start taking work.
     if options.token_stdin {
@@ -501,6 +523,15 @@ fn run_weave_node(options: Options) -> ExitCode {
             return ExitCode::from(2);
         }
     };
+    let ort = match resolve_onnx_runtime() {
+        Ok(ort) => ort,
+        Err(message) => {
+            eprintln!("embroider: {message}");
+            let _ =
+                plugin_common::service::refuse(env!("CARGO_PKG_NAME"), env!("CARGO_PKG_VERSION"), &message);
+            return ExitCode::from(3);
+        }
+    };
     // The handshake goes out before binding so the host sees its service
     // child start immediately; the host's `describe` frame waits in the pipe
     // until the reader thread below drains it.
@@ -524,7 +555,7 @@ fn run_weave_node(options: Options) -> ExitCode {
             return ExitCode::from(3);
         }
     };
-    match runtime.block_on(serve_weave_node(options, token, out)) {
+    match runtime.block_on(serve_weave_node(options, token, ort, out)) {
         Ok(()) => ExitCode::SUCCESS,
         Err(message) => {
             eprintln!("embroider: {message}");
@@ -536,9 +567,10 @@ fn run_weave_node(options: Options) -> ExitCode {
 async fn serve_weave_node(
     options: Options,
     token: Option<Arc<str>>,
+    ort: OnnxRuntime,
     out: Arc<Mutex<std::io::Stdout>>,
 ) -> Result<(), String> {
-    let RunningHost { app, listener, address, stop, record } = start_host(&options, token, true).await?;
+    let RunningHost { app, listener, address, stop, record } = start_host(&options, token, ort, true).await?;
     // The reader answers the host's `describe` with an empty declaration list
     // and watches for `bye` / EOF, the host's clean shutdown signal.
     let shutdown = app.shutdown.clone();

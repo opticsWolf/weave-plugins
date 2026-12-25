@@ -56,6 +56,8 @@ pub struct App {
     pub host: Host,
     /// `configure_runtime`'s report, answered by `/health`.
     pub runtime: Value,
+    /// The version the loaded ONNX Runtime says it is.
+    pub ort_version: String,
     /// The address actually bound (after `--listen`/`--host`/`--port`):
     /// `/health` says whether serving it exposes an unauthenticated host.
     pub bound: SocketAddr,
@@ -229,9 +231,7 @@ async fn health(State(app): State<Arc<App>>) -> Json<Value> {
         "engine": "embroider",
         "engine_version": identity::ENGINE_VERSION,
         "crate_version": env!("CARGO_PKG_VERSION"),
-        // `ort` 2.0-rc exposes no version string through its public API; the
-        // dylib this process would load is the honest answer instead.
-        "ort_version": Value::Null,
+        "ort_version": app.ort_version,
         "ort_dylib": app.runtime.get("ort_dylib").cloned().unwrap_or(Value::Null),
         "ort_dylib_exists": app.runtime.get("ort_dylib_exists").cloned().unwrap_or(Value::Null),
         "providers": providers,
@@ -1152,6 +1152,7 @@ mod tests {
                 // A host with no GPU, so `/health` resolves `auto` to `cpu`
                 // without probing ONNX Runtime.
                 runtime: json!({"cuda_usable": false}),
+                ort_version: "1.28.0".to_string(),
                 bound,
                 token: token.map(Arc::from),
                 shutdown,

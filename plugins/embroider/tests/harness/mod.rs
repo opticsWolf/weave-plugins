@@ -15,6 +15,19 @@ use std::sync::mpsc::{self, Receiver};
 use std::thread;
 use std::time::{Duration, Instant};
 
+/// A stand-in for ONNX Runtime 1.28, built once per test program: the hosts
+/// check the library's version before they start, and these tests open no
+/// session.
+pub fn stub_ort() -> &'static std::path::Path {
+    static STUB: std::sync::OnceLock<(tempfile::TempDir, PathBuf)> = std::sync::OnceLock::new();
+    let (_, library) = STUB.get_or_init(|| {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let library = plugin_common::test_support::stub_onnx_runtime(dir.path(), "1.28.0");
+        (dir, library)
+    });
+    library
+}
+
 /// A running `embroider`.
 pub struct Host {
     child: Child,
@@ -65,6 +78,10 @@ impl Host {
         let mut command = Command::new(env!("CARGO_BIN_EXE_embroider"));
         command.args(args).env("RUST_BACKTRACE", "1").stdout(Stdio::piped()).stderr(Stdio::piped());
         command.env("WEAVE_PLUGINS_STATE_DIR", state.path());
+        // The live tests name the real library themselves.
+        if std::env::var_os("ORT_DYLIB_PATH").is_none() {
+            command.env("ORT_DYLIB_PATH", stub_ort());
+        }
         for (key, value) in env {
             command.env(key, value);
         }

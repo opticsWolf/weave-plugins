@@ -1,6 +1,8 @@
 //! weave-node 2.0 service-mode tests: the handshake, discovery file, HTTP wire
 //! and clean shutdown on `bye` and on closed stdin.
 
+mod harness;
+
 use std::io::{BufReader, Read, Write};
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 use std::time::{Duration, Instant};
@@ -38,8 +40,16 @@ struct Service {
 
 impl Service {
     fn start() -> Service {
+        Service::spawn(env!("CARGO_BIN_EXE_embroider").as_ref(), |command| {
+            command.env("ORT_DYLIB_PATH", harness::stub_ort());
+        })
+    }
+
+    fn spawn(program: &std::path::Path, set: impl FnOnce(&mut Command)) -> Service {
         let state = tempfile::tempdir().expect("state tempdir");
-        let mut child = Command::new(env!("CARGO_BIN_EXE_embroider"))
+        let mut command = Command::new(program);
+        set(&mut command);
+        let mut child = command
             .arg("--weave-node")
             .env("WEAVE_PLUGINS_STATE_DIR", state.path())
             .stdin(Stdio::piped())
@@ -98,6 +108,80 @@ fn get_health(url: &str) -> (u16, String) {
         .and_then(|code| code.parse().ok())
         .unwrap_or(0);
     (status, raw)
+}
+
+/// The program alone in a folder, as Weave 0.3.0 starts it, with no plugin
+/// installed in *home* and nothing set that leads to a library.
+fn lone_copy(home: &std::path::Path) -> (std::path::PathBuf, impl Fn(&mut Command) + '_) {
+    let original = std::path::Path::new(env!("CARGO_BIN_EXE_embroider"));
+    let folder = home.join("cache");
+    std::fs::create_dir_all(&folder).unwrap();
+    let copy = folder.join(original.file_name().unwrap());
+    std::fs::copy(original, &copy).unwrap();
+    let bare = move |command: &mut Command| {
+        command.env("HOME", home).env("USERPROFILE", home);
+        for name in ["ORT_DYLIB_PATH", "WEAVE_PLUGIN_DIR", "WEAVE_USER_PLUGIN_DIR"] {
+            command.env_remove(name);
+        }
+    };
+    (copy, bare)
+}
+
+/// What Weave is told in answer to `describe` by a service that cannot run.
+fn refusal(mut service: Service) -> String {
+    assert_eq!(read_frame(&mut service.stdout)["op"], "hello");
+    write_frame(service.stdin.as_mut().expect("stdin"), &json!({"op": "describe"}));
+    let reply = read_frame(&mut service.stdout);
+    assert_eq!(reply["op"], "error", "{reply}");
+    assert_eq!(service.wait_exit(Duration::from_secs(30)).code(), Some(3));
+    reply["message"].as_str().expect("a message").to_string()
+}
+
+#[test]
+fn a_copy_of_the_program_uses_the_library_of_the_installed_plugin() {
+    let home = tempfile::tempdir().expect("tempdir");
+    let (copy, bare) = lone_copy(home.path());
+    let install = home.path().join(".weave/plugins/opticswolf/embroider");
+    let shipped = plugin_common::test_support::stub_onnx_runtime(&install.join("bin"), "1.28.0");
+    let elsewhere = home.path().join("elsewhere");
+    let told = plugin_common::test_support::stub_onnx_runtime(&elsewhere.join("bin"), "1.29.0");
+
+    let served = |service: Service| {
+        let record = service.wait_for_record();
+        let (_, raw) = get_health(record["url"].as_str().expect("url"));
+        let body = raw.split_once("\r\n\r\n").expect("a body").1;
+        let health: Value = serde_json::from_str(body).expect("health is JSON");
+        assert_eq!(record["ort_version"], health["ort_version"]);
+        let library = health["ort_dylib"].as_str().expect("ort_dylib").to_string();
+        (std::fs::canonicalize(library).unwrap(), health["ort_version"].clone())
+    };
+    let found = served(Service::spawn(&copy, &bare));
+    assert_eq!(found, (std::fs::canonicalize(shipped).unwrap(), json!("1.28.0")));
+    // Where Weave says the plugin is comes before the install layout.
+    let found = served(Service::spawn(&copy, |command| {
+        bare(command);
+        command.env("WEAVE_PLUGIN_DIR", &elsewhere);
+    }));
+    assert_eq!(found, (std::fs::canonicalize(told).unwrap(), json!("1.29.0")));
+}
+
+/// Windows 11 has an ONNX Runtime 1.17 in `System32`, which the system's own
+/// search finds: this must not get that far.
+#[test]
+fn without_a_usable_library_weave_is_told_why() {
+    let home = tempfile::tempdir().expect("tempdir");
+    let (copy, bare) = lone_copy(home.path());
+    let message = refusal(Service::spawn(&copy, &bare));
+    assert!(message.contains("ONNX Runtime not found"), "{message}");
+    assert!(message.contains("Install the plugin again"), "{message}");
+
+    let old = plugin_common::test_support::stub_onnx_runtime(&home.path().join("old"), "1.17.1");
+    let message = refusal(Service::spawn(&copy, |command| {
+        bare(command);
+        command.env("ORT_DYLIB_PATH", &old);
+    }));
+    assert!(message.contains("1.17.1") && message.contains("1.28 or newer"), "{message}");
+    assert!(message.contains("ORT_DYLIB_PATH"), "{message}");
 }
 
 #[test]

@@ -28,6 +28,32 @@ fn send(out: &Out, header: &Json, payload: &[u8]) -> bool {
     wire::write_frame(&mut *w, header, payload).is_ok()
 }
 
+/// Tell Weave why this plugin cannot run, in answer to its `describe`: the
+/// plugins dialog then shows *message* instead of a process that just ended.
+pub fn refuse(package: &str, version: &str, message: &str) -> io::Result<()> {
+    let mut out = protocol_out();
+    let hello = json!({
+        "op": "hello",
+        "revision": "weave-node 2.0",
+        "pid": std::process::id(),
+        "crate": package,
+        "version": version,
+        "contracts": {},
+    });
+    wire::write_frame(&mut out, &hello, &[])?;
+    let mut input = BufReader::new(io::stdin().lock());
+    while let Some((header, _)) = wire::read_frame(&mut input)? {
+        match header["op"].as_str() {
+            Some("describe") => {
+                return wire::write_frame(&mut out, &json!({"op": "error", "message": message}), &[]);
+            }
+            Some("bye") => break,
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
 /// Standard output for frames, with stdout turned to standard error on Unix
 /// and Windows so a stray `println!` or C `printf` cannot corrupt a frame.
 ///
