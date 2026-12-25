@@ -8,7 +8,7 @@ format = "weave-plugin 1.2"
 [plugin]
 publisher = "opticswolf"
 id = "embroider"
-version = "0.2.0"
+version = "0.2.1"
 weave = ">=0.3, <0.4"
 name = "Embroider"
 description = "Shared ONNX inference host: model registry and HTTP embeddings, rerank and image embeddings."

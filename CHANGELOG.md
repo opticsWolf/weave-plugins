@@ -5,7 +5,15 @@ described in `RELEASING.md`.
 
 ## Unreleased
 
-### Embroider and Bobine
+### Brocart
+
+- Clearer help text on every node's settings, inputs and outputs. Several
+  texts were wrong, such as what each Knowledge Query mode searches.
+- Knowledge Re-embed names an icon that exists.
+
+## 2026-12-25 — Embroider 0.2.1 and Bobine 0.2.1
+
+### Embroider 0.2.1 — `embroider-v0.2.1`, Bobine 0.2.1 — `bobine-v0.2.1`
 
 - Embroider finds its ONNX Runtime when Weave starts it. Weave runs a copy of
   the program from another folder; there Embroider did not find the library it
@@ -17,12 +25,8 @@ described in `RELEASING.md`.
 - An Embroider built from source no longer picks up an ONNX Runtime from `PATH`
   or a pip install by itself: name it in `ORT_DYLIB_PATH`.
 - The release test runs Embroider as Weave does, and computes with it.
-
-### Brocart and Bobine
-
-- Clearer help text on every node's settings, inputs and outputs. Several
-  texts were wrong, such as what each Knowledge Query mode searches.
-- The Bobine node has an icon, and Knowledge Re-embed names one that exists.
+- The Bobine node has an icon, and clearer help text on its settings, inputs
+  and outputs.
 
 ## 2026-12-24 — Craie 0.2.0
 

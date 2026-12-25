@@ -537,7 +537,7 @@ dependencies = [
 
 [[package]]
 name = "bobine-plugin"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "axum",
  "bobine",
@@ -1578,7 +1578,7 @@ dependencies = [
 
 [[package]]
 name = "embroider-plugin"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "axum",
  "base64 0.22.1",
@@ -5098,7 +5098,7 @@ dependencies = [
 
 [[package]]
 name = "plugin-common"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "axum",
  "dirs",

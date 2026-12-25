@@ -15,7 +15,7 @@ members = [
 ]
 
 [workspace.package]
-version = "0.2.0"
+version = "0.2.1"
 edition = "2021"
 authors = ["opticsWolf"]
 # coderadar 0.20 needs Rust 1.97; the toolchain is Weave's stable channel.

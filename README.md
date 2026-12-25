@@ -62,8 +62,8 @@ with OKFgraph 0.21.3:
 | Plugin | Version | Tag |
 |---|---|---|
 | Craie | 0.2.0 | `craie-v0.2.0` |
-| Embroider | 0.2.0 | `embroider-v0.2.0` |
-| Bobine | 0.2.0 | `bobine-v0.2.0` |
+| Embroider | 0.2.1 | `embroider-v0.2.1` |
+| Bobine | 0.2.1 | `bobine-v0.2.1` |
 | Brocart | 0.1.0 | `brocart-v0.1.0` |
 
 Brocart 0.1.2 (`brocart-v0.1.2`) is a follow-up patch release that supersedes

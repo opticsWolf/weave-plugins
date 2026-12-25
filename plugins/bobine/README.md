@@ -64,7 +64,7 @@ refused; once configured it warns on stderr and in `/health` (`exposed: true`).
 | `--cache-dir <DIR>` | hub default | Hugging Face hub cache (alias `--models-dir`) |
 | `--idle <SECS>` | `600` | close an idle converter after this long; `0` keeps converters until exit |
 | `--token-stdin` | off | read the admin bearer token from one line on stdin (standalone only; EOF on stdin also stops the host) |
-| `-h, --help` / `-V, --version` | — | usage / `bobine-plugin 0.2.0 (bobine 0.13.0, embroider 0.17.1)` |
+| `-h, --help` / `-V, --version` | — | usage / `bobine-plugin 0.2.1 (bobine 0.13.0, embroider 0.17.1)` |
 
 Without `--token-stdin` the admin token is read from `BOBINE_PLUGIN_TOKEN`,
 falling back to `SILK_ONNX_TOKEN`. The token is never logged or published;
@@ -102,7 +102,7 @@ After the HTTP listener is bound (in both modes), the host atomically writes
 {
   "url": "http://127.0.0.1:52341",
   "pid": 12345,
-  "version": "0.2.0",
+  "version": "0.2.1",
   "engine_version": "0.17.1",
   "ort_version": null,
   "started_at": 1766300000

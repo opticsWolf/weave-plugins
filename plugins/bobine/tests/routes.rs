@@ -64,7 +64,7 @@ fn health_reports_bobine_versions_ort_and_no_warm_converters() {
     assert_eq!(health["status"], "ok");
     assert_eq!(health["engine"], "bobine");
     assert_eq!(health["engine_version"], "0.13.0");
-    assert_eq!(health["crate_version"], "0.2.0");
+    assert_eq!(health["crate_version"], env!("CARGO_PKG_VERSION"));
     assert_eq!(health["bobine_version"], "0.13.0");
     assert_eq!(health["embroider_version"], "0.17.1");
     assert_eq!(health["ort_version"], "1.28.0");
@@ -295,7 +295,12 @@ fn version_names_the_crate_bobine_and_the_embroider_it_was_built_against() {
         // Silk's manager greps the `(embroider X)` token before it spawns.
         assert_eq!(
             stdout.trim(),
-            format!("bobine-plugin {} (bobine {}, embroider {})", "0.2.0", "0.13.0", "0.17.1"),
+            format!(
+                "bobine-plugin {} (bobine {}, embroider {})",
+                env!("CARGO_PKG_VERSION"),
+                "0.13.0",
+                "0.17.1"
+            ),
             "{flag}"
         );
     }
@@ -417,7 +422,7 @@ fn discovery_is_published_after_bind_and_removed_on_shutdown() {
     let record = host.discovery().expect("the discovery record is published after bind");
     assert_eq!(record["url"], host.url);
     assert_eq!(record["pid"], host.pid);
-    assert_eq!(record["version"], "0.2.0");
+    assert_eq!(record["version"], env!("CARGO_PKG_VERSION"));
     assert_eq!(path, host.state_dir.join("bobine.json"));
 
     let answer = host.post("/admin/shutdown", "{}");
