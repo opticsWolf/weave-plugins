@@ -89,7 +89,10 @@ impl Compute for SearchNode {
             other => vec![other],
         };
         let count = hits.len();
-        common::display_status(ctx, format!("{count} hit(s) · {target} · {rank} · {}", options.db_path));
+        common::display_status(
+            ctx,
+            format!("{count} hit(s) · {target} · {retrieval} · {rank} · {}", options.db_path),
+        );
         self.hits = Json::Array(hits);
         self.count = count as i64;
         Ok(())

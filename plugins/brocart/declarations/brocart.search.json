@@ -140,7 +140,7 @@
       "kind": "display",
       "name": "status",
       "label": "Status",
-      "description": "Number of hits, the target, the rank and the database.",
+      "description": "Number of hits, the target, the retrieval, the rank and the database.",
       "role": "DISPLAY",
       "datatype": "str",
       "persisted": false,
