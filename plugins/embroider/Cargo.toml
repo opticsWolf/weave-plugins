@@ -9,7 +9,7 @@ rust-version.workspace = true
 publish = false
 
 # Package and library names differ because the workspace also links the
-# `embroider` inference crate (0.17.1).
+# `embroider` inference crate (0.17.2).
 [[bin]]
 name = "embroider"
 path = "src/main.rs"

@@ -140,7 +140,11 @@ impl Compute for ConvertNode {
         self.data_files = json!(data_files);
         self.page_count = document.page_count as i64;
         self.image_count = document.image_count as i64;
-        ctx.progress_labeled(1.0, "converted");
+        let status = crate::convert::status_line(&converted.report);
+        ctx.progress_labeled(1.0, &status);
+        if converted.report.status != bobine::RunStatus::Success || !converted.report.issues.is_empty() {
+            ctx.status(&status);
+        }
         ctx.display("preview", self.markdown.clone());
         Ok(())
     }

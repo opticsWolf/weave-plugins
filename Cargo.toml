@@ -41,18 +41,18 @@ core_indexer = { version = "0.20.3", default-features = false, features = ["watc
 # Craie's embroider overlay config (the same major core_indexer reads).
 toml = "0.8"
 
-# The inference stack. embroider 0.17.1 pins `ort = "=2.0.0-rc.13"` and both
-# link it with `load-dynamic`; bobine 0.13 uses the same `ort` pin. Nothing
+# The inference stack. embroider 0.17.2 pins `ort = "=2.0.0-rc.13"` and both
+# link it with `load-dynamic`; bobine 0.13.2 uses the same `ort` pin. Nothing
 # else in this workspace may depend on `ort` (deny.toml).
-embroider = { version = "=0.17.1", default-features = false, features = ["runtime"] }
-bobine = "0.13"
+embroider = { version = "=0.17.2", default-features = false, features = ["runtime"] }
+bobine = "=0.13.2"
 
 # Brocart is the full OKFgraph server plugin (D12, §10.8). `server` gives the
 # graph database and HTTP op plane; `http-embed` gives the typed per-graph
 # HTTP embedding/rerank/vision selection over embroider's wire and links no
-# ONNX Runtime (`ort`). Pinned to OKFgraph v0.21.3 (optional-lane
-# disablement and probe fixes); see plugins/brocart/src/embedding.rs.
-okfgraph = { git = "https://github.com/opticsWolf/OKFgraph", tag = "v0.21.3", default-features = false, features = ["server", "http-embed"] }
+# ONNX Runtime (`ort`). Pinned to OKFgraph 0.21.5 on crates.io (optional-lane
+# disablement, probe fixes and embroider 0.17.2); see plugins/brocart/src/embedding.rs.
+okfgraph = { version = "=0.21.5", default-features = false, features = ["server", "http-embed"] }
 
 # Plugin HTTP hosts (embroider, bobine and Brocart), model identity and wire types.
 axum = { version = "0.8", default-features = false, features = ["http1", "tokio", "json", "query"] }

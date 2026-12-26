@@ -63,10 +63,10 @@ fn health_reports_bobine_versions_ort_and_no_warm_converters() {
     assert_eq!(health["ok"], true);
     assert_eq!(health["status"], "ok");
     assert_eq!(health["engine"], "bobine");
-    assert_eq!(health["engine_version"], "0.13.0");
+    assert_eq!(health["engine_version"], "0.13.2");
     assert_eq!(health["crate_version"], env!("CARGO_PKG_VERSION"));
-    assert_eq!(health["bobine_version"], "0.13.0");
-    assert_eq!(health["embroider_version"], "0.17.1");
+    assert_eq!(health["bobine_version"], "0.13.2");
+    assert_eq!(health["embroider_version"], "0.17.2");
     assert_eq!(health["ort_version"], "1.28.0");
     assert_eq!(health["ort_crate_version"], "2.0.0-rc.13");
     let dylib = health["ort_dylib"].as_str().expect("ort_dylib");
@@ -153,6 +153,11 @@ fn convert_streams_ndjson_and_warms_a_converter() {
     assert_eq!(last["data_files"], serde_json::json!([]));
     assert_eq!(last["describe"]["device_requested"], "cpu");
     assert!(last["describe"]["passes"].is_object());
+    assert_eq!(last["report"]["status"], "success");
+    assert_eq!(last["report"]["pages_total"], 0);
+    assert_eq!(last["report"]["pages_done"], 0);
+    assert_eq!(last["report"]["issues"], serde_json::json!([]));
+    assert_eq!(last["warnings"], serde_json::json!([]));
 
     let health = host.get("/health").json();
     let warm = health["warm_converters"].as_array().expect("warm_converters");
@@ -298,8 +303,8 @@ fn version_names_the_crate_bobine_and_the_embroider_it_was_built_against() {
             format!(
                 "bobine-plugin {} (bobine {}, embroider {})",
                 env!("CARGO_PKG_VERSION"),
-                "0.13.0",
-                "0.17.1"
+                "0.13.2",
+                "0.17.2"
             ),
             "{flag}"
         );

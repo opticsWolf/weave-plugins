@@ -37,7 +37,7 @@ fn a_standalone_host_publishes_a_discovery_record_and_removes_it_on_exit() {
     assert_eq!(record["url"], host.url);
     assert_eq!(record["pid"], host.pid);
     assert_eq!(record["version"], env!("CARGO_PKG_VERSION"));
-    assert_eq!(record["engine_version"], "0.17.1");
+    assert_eq!(record["engine_version"], "0.17.2");
     assert!(record.as_object().expect("object").contains_key("ort_version"), "{record}");
     assert!(record["started_at"].as_u64().unwrap_or(0) > 0, "{record}");
 

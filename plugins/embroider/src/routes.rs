@@ -234,6 +234,7 @@ async fn health(State(app): State<Arc<App>>) -> Json<Value> {
         "ort_version": app.ort_version,
         "ort_dylib": app.runtime.get("ort_dylib").cloned().unwrap_or(Value::Null),
         "ort_dylib_exists": app.runtime.get("ort_dylib_exists").cloned().unwrap_or(Value::Null),
+        "ort_problem": app.runtime.get("ort_problem").cloned().unwrap_or(Value::Null),
         "providers": providers,
         "device": device,
         "requested_device": requested_device(app.host.device),
@@ -1307,7 +1308,8 @@ mod tests {
         let body = answer.json();
         assert_eq!(body["ok"], true);
         assert_eq!(body["engine"], "embroider");
-        assert_eq!(body["engine_version"], "0.17.1");
+        assert_eq!(body["engine_version"], "0.17.2");
+        assert!(body.as_object().expect("health object").contains_key("ort_problem"), "{body}");
         assert_eq!(body["crate_version"], env!("CARGO_PKG_VERSION"), "{body}");
         assert_eq!(body["device"], "cpu");
         assert_eq!(body["requested_device"], "cpu");

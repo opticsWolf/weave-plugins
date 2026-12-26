@@ -137,7 +137,7 @@
       "kind": "text",
       "name": "settings",
       "label": "Settings",
-      "description": "JSON object, e.g. {\"routing_mode\":\"never\"} to convert without AI models; {} keeps defaults. Keys used: routing_mode, device, precision, model_precision, model_quantization, table_backend, use_onnx, extract_images, image_mode, render_dpi, formula_dpi; others are ignored.",
+      "description": "JSON object, e.g. {\"routing_mode\":\"never\"} to convert without AI models; {} keeps defaults. Keys used: routing_mode, device, precision, model_precision, model_quantization, table_backend, use_onnx, extract_images, image_mode, render_dpi, formula_dpi, min_figure_area_pts (smaller pictures are left out), append_unreferenced_images (false drops the picture gallery at the end); others are ignored.",
       "role": "BIDIRECTIONAL",
       "datatype": "string",
       "default": "{}",

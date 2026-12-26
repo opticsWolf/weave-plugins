@@ -142,7 +142,7 @@ async fn health(State(app): State<Arc<App>>) -> Json<Value> {
         "crate_version": version::CRATE_VERSION,
         "bobine_version": version::BOBINE_VERSION,
         "embroider_version": version::EMBROIDER_VERSION,
-        // What the library itself says; both bobine 0.13 and embroider 0.17.1
+        // What the library itself says; both bobine 0.13.2 and embroider 0.17.2
         // pin `ort =2.0.0-rc.13`.
         "ort_version": app.ort.version,
         "ort_crate_version": version::ORT_CRATE_VERSION,
