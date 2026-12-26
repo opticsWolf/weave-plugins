@@ -201,7 +201,7 @@ pub fn try_generate() -> Result<Json, String> {
             "read": "Runs concurrently with every other call on the project.",
             "write": "Serialized per project with other writes and reindexes; never blocks reads.",
             "reindex": "Serialized like write, on a tracked worker; reports progress (serve mode) and returns -32800 promptly when cancelled. A cancel before the worker acquires the write lock skips the build; once CodeRadar starts building (or computing embeddings), the background worker finishes and publishes atomically under its write lock and is joined within the shutdown budget.",
-            "publish": "Can post outside the machine (GitHub filing through gh); takes no lock, so it blocks nothing. A cancel before the call starts posting stops it; one after does not.",
+            "publish": "Can post outside the machine (GitHub filing through gh); takes no lock, so it blocks nothing. A cancel stops it before and while gh runs; if gh was already creating the issue or pull request, the call returns -32000 with data.kind FilingUnconfirmed because GitHub may already have it. Otherwise a cancel returns -32800 (Cancelled). Each gh call is bounded by [github] timeout_secs (default 60; 0 disables it).",
             "meta": "Touches no project.",
         },
         "errors": {
@@ -209,7 +209,7 @@ pub fn try_generate() -> Result<Json, String> {
             "-32602": "Invalid params, or CodeRadar's InvalidRequest (data.kind).",
             "-32603": "Internal error.",
             "-32000": "Any other CodeRadar error; data.kind names it (EngineError, RuntimeError, MissingDependency, ...).",
-            "-32800": "The call was cancelled.",
+            "-32800": "The call was cancelled (nothing was posted; an unconfirmed filing returns -32000 with data.kind FilingUnconfirmed).",
         },
         "methods": methods,
     }))

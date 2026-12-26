@@ -232,7 +232,7 @@ macro_rules! filing {
             defaults: || encode(<$params>::default()),
             hints: &[$(($field, $ty)),*],
             required: &[],
-            call: |project, params| workflow::$function(project, decode(params)?),
+            call: |project, params| workflow::$function(project, decode(params)?, &|| false),
             check: |params| decode::<$params>(params).map(|_| ()),
         }
     };
@@ -572,7 +572,7 @@ static METHODS: LazyLock<Vec<Method>> = LazyLock::new(|| {
         filing!(
             "craie.issue_create",
             issue_create,
-            "create_issue_with_config",
+            "create_issue_cancellable",
             IssueCreateParams,
             "File an issue on GitHub through the user's gh; draft takes craie.issue_draft's options and needs a target. A dry run unless dry_run is false, which posts publicly and needs [github] allow_create in the project's .coderadar.toml.",
             hints = [("title", "string"), ("body", "string"), ("labels", "array<string>"), ("repo", "string")]
@@ -580,7 +580,7 @@ static METHODS: LazyLock<Vec<Method>> = LazyLock::new(|| {
         filing!(
             "craie.pr_create",
             pr_create,
-            "create_pr_with_config",
+            "create_pr_cancellable",
             PrCreateParams,
             "Open a pull request on GitHub through the user's gh, with the PR brief as its description; brief takes craie.pr_brief's options. A dry run unless dry_run is false, which posts publicly, needs [github] allow_create and an already pushed branch.",
             hints = [("title", "string"), ("body", "string"), ("labels", "array<string>"), ("repo", "string")]
@@ -711,7 +711,11 @@ pub fn api_error(message: String) -> Json {
         .map(|(kind, _)| kind.trim())
         .filter(|kind| !kind.is_empty() && kind.chars().all(|c| c.is_ascii_alphanumeric()))
         .map(str::to_string);
-    let code = if kind.as_deref() == Some("InvalidRequest") { INVALID_PARAMS } else { CODERADAR_ERROR };
+    let code = match kind.as_deref() {
+        Some("InvalidRequest") => INVALID_PARAMS,
+        Some("Cancelled") => CANCELLED,
+        _ => CODERADAR_ERROR,
+    };
     let mut value = error(code, message);
     if let Some(kind) = kind {
         value["data"] = json!({"kind": kind});
@@ -781,11 +785,21 @@ pub fn dispatch(
         Access::Read | Access::Meta => (method.call)(handle.project(), params).map_err(api_error),
         Access::Publish => {
             // Opening the project can take a while: a call cancelled in the
-            // meantime must not post. Once `gh` runs it cannot be stopped.
+            // meantime must not post. While `gh` runs, it checks this flag too.
             if host.cancelled() {
                 return Err(cancelled(name));
             }
-            (method.call)(handle.project(), params).map_err(api_error)
+            let cancel = || host.cancelled();
+            let result = match method.name {
+                "craie.issue_create" => {
+                    decode(params).and_then(|p| workflow::issue_create(handle.project(), p, &cancel))
+                }
+                "craie.pr_create" => {
+                    decode(params).and_then(|p| workflow::pr_create(handle.project(), p, &cancel))
+                }
+                _ => (method.call)(handle.project(), params),
+            };
+            result.map_err(api_error)
         }
         Access::Write => {
             let _write = handle.write();
@@ -939,6 +953,19 @@ mod tests {
         assert_eq!(invalid["data"]["kind"], "InvalidRequest");
         let engine = api_error("EngineError: boom".to_string());
         assert_eq!(engine["code"], CODERADAR_ERROR);
+        let stopped = api_error("Cancelled: `gh issue list` was cancelled; nothing was posted".to_string());
+        assert_eq!(stopped["code"], CANCELLED);
+        assert_eq!(stopped["data"]["kind"], "Cancelled");
+        let timed_out =
+            api_error("GitHubTimeout: `gh issue list` did not finish; nothing was posted".to_string());
+        assert_eq!(timed_out["code"], CODERADAR_ERROR);
+        assert_eq!(timed_out["data"]["kind"], "GitHubTimeout");
+        let unconfirmed = api_error(
+            "FilingUnconfirmed: `gh pr create` was cancelled; it may have been posted, so check GitHub before trying again"
+                .to_string(),
+        );
+        assert_eq!(unconfirmed["code"], CODERADAR_ERROR);
+        assert_eq!(unconfirmed["data"]["kind"], "FilingUnconfirmed");
         let plain = api_error("something odd happened".to_string());
         assert_eq!(plain["code"], CODERADAR_ERROR);
         assert!(plain.get("data").is_none());

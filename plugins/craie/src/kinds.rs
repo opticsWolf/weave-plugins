@@ -582,6 +582,20 @@ fn refusal(method: &str, message: &str) -> String {
         "GitHubUnavailable" => format!("GitHub CLI unavailable: {detail}"),
         // `gh` ran, so this cannot promise that nothing was posted.
         "GitHubError" => format!("GitHub reported an error: {detail}"),
+        "Cancelled" => {
+            let detail = detail.strip_suffix("; nothing was posted").unwrap_or(detail);
+            format!("Cancelled, nothing posted: {detail}")
+        }
+        "GitHubTimeout" => {
+            let detail = detail.strip_suffix("; nothing was posted").unwrap_or(detail);
+            format!("Timed out, nothing posted: {detail}")
+        }
+        "FilingUnconfirmed" => {
+            let detail = detail
+                .strip_suffix("; it may have been posted, so check GitHub before trying again")
+                .unwrap_or(detail);
+            format!("Unconfirmed, check GitHub before trying again: {detail}")
+        }
         _ => message.to_string(),
     }
 }
@@ -1049,6 +1063,30 @@ mod tests {
         assert!(dup.contains("turn on Allow duplicate") && !dup.contains("AlreadyExists"), "{dup}");
         let failed = refusal("craie.pr_create", "GitHubError: `gh pr create` failed: no");
         assert!(!failed.contains("nothing posted"), "{failed}");
+        let cancelled =
+            refusal("craie.issue_create", "Cancelled: `gh issue list` was cancelled; nothing was posted");
+        assert!(
+            cancelled.starts_with("Cancelled, nothing posted:") && !cancelled.contains("; nothing"),
+            "{cancelled}"
+        );
+        let timed_out = refusal(
+            "craie.issue_create",
+            "GitHubTimeout: `gh issue list` did not finish within 1 s and was stopped; nothing was posted",
+        );
+        assert!(
+            timed_out.starts_with("Timed out, nothing posted:") && timed_out.contains("1 s"),
+            "{timed_out}"
+        );
+        let unconfirmed = refusal(
+            "craie.pr_create",
+            "FilingUnconfirmed: `gh pr create` was cancelled; it may have been posted, so check GitHub before trying again",
+        );
+        assert!(
+            unconfirmed.starts_with("Unconfirmed, check GitHub before trying again:")
+                && !unconfirmed.contains("nothing posted")
+                && !unconfirmed.contains("; it may"),
+            "{unconfirmed}"
+        );
         assert_eq!(refusal("craie.pr_create", "odd"), "odd");
     }
 }

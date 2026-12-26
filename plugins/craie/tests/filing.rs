@@ -13,10 +13,10 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::AtomicBool;
 use std::sync::mpsc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use common::{git, git_available, registry, Fixture, NodeClient, ServeClient};
-use craie::rpc::{dispatch, FlagHost};
+use craie::rpc::{dispatch, FlagHost, CANCELLED, CODERADAR_ERROR};
 use serde_json::{json, Value as Json};
 use tempfile::TempDir;
 
@@ -203,6 +203,92 @@ fn filing_nodes_preview_refuse_and_create() {
         assert_eq!(gh.calls().len(), calls, "{node}");
     }
     assert_eq!(gh.calls().len(), 3, "{:?}", gh.calls());
+    assert!(client.finish().success());
+}
+
+fn wait_for_file(path: &Path, timeout: Duration) {
+    let deadline = Instant::now() + timeout;
+    while !path.exists() {
+        assert!(Instant::now() < deadline, "{} was not created within {timeout:?}", path.display());
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+#[test]
+fn a_hanging_create_is_stopped_by_cancel_and_reports_unconfirmed() {
+    let Some(fixture) = repository("acme") else { return };
+    pretend_pushed(&fixture);
+    settings(&fixture, ALLOW);
+    let gh = StandIn::new();
+    std::fs::write(gh.dir.path().join("hang-create"), "").unwrap();
+    let post = json!({"root": fixture.root_text(), "dry_run": false});
+
+    // `$/cancelRequest` over `craie serve`.
+    let mut serve = ServeClient::start(&fixture.root(), &fixture.state_dir(), &[], &gh.env());
+    let id = serve.request("craie.pr_create", post.clone());
+    wait_for_file(&gh.dir.path().join("started-create"), Duration::from_secs(30));
+    let cancelled_at = Instant::now();
+    serve.send(&json!({"jsonrpc": "2.0", "method": "$/cancelRequest", "params": {"id": id}}));
+    let err = serve.wait(id, Duration::from_secs(10)).expect_err("unconfirmed error");
+    assert!(cancelled_at.elapsed() < Duration::from_secs(10), "took {:?}", cancelled_at.elapsed());
+    assert_eq!(err["code"], CODERADAR_ERROR, "{err}");
+    assert_eq!(err["data"]["kind"], "FilingUnconfirmed", "{err}");
+    let message = err["message"].as_str().unwrap_or_default();
+    assert!(message.contains("check GitHub") && !message.contains("nothing was posted"), "{message}");
+    assert!(serve.finish().success());
+
+    // `rpc_cancel` over `craie --weave-node`.
+    std::fs::remove_file(gh.dir.path().join("started-create")).unwrap();
+    let mut node = NodeClient::start_with_env(&fixture.state_dir(), &[], &gh.env());
+    let id = node.rpc_send("craie.pr_create", post);
+    wait_for_file(&gh.dir.path().join("started-create"), Duration::from_secs(30));
+    let cancelled_at = Instant::now();
+    node.send(&json!({"op": "rpc_cancel", "id": id}), &[]);
+    let err = node.rpc_wait(id, Duration::from_secs(10)).expect_err("unconfirmed error");
+    assert!(cancelled_at.elapsed() < Duration::from_secs(10), "took {:?}", cancelled_at.elapsed());
+    assert_eq!(err["code"], CODERADAR_ERROR, "{err}");
+    assert_eq!(err["data"]["kind"], "FilingUnconfirmed", "{err}");
+    let message = err["message"].as_str().unwrap_or_default();
+    assert!(message.contains("check GitHub") && !message.contains("nothing was posted"), "{message}");
+    assert!(node.finish().success());
+}
+
+#[test]
+fn a_hanging_list_is_stopped_by_cancel_with_cancelled_code() {
+    let Some(fixture) = repository("acme") else { return };
+    settings(&fixture, ALLOW);
+    let gh = StandIn::new();
+    std::fs::write(gh.dir.path().join("hang-list"), "").unwrap();
+    let mut client = ServeClient::start(&fixture.root(), &fixture.state_dir(), &[], &gh.env());
+    let id = client.request("craie.issue_create", issue(&fixture.root_text(), Some(false)));
+    wait_for_file(&gh.dir.path().join("started-list"), Duration::from_secs(30));
+    let cancelled_at = Instant::now();
+    client.send(&json!({"jsonrpc": "2.0", "method": "$/cancelRequest", "params": {"id": id}}));
+    let err = client.wait(id, Duration::from_secs(10)).expect_err("cancelled error");
+    assert!(cancelled_at.elapsed() < Duration::from_secs(10), "took {:?}", cancelled_at.elapsed());
+    assert_eq!(err["code"], CANCELLED, "{err}");
+    assert_eq!(err["data"]["kind"], "Cancelled", "{err}");
+    let message = err["message"].as_str().unwrap_or_default();
+    assert!(message.contains("nothing was posted"), "{message}");
+    assert!(client.finish().success());
+}
+
+#[test]
+fn timeout_secs_stops_a_hanging_gh() {
+    let Some(fixture) = repository("acme") else { return };
+    settings(&fixture, "[github]\nallow_create = true\ntimeout_secs = 1\n");
+    let gh = StandIn::new();
+    std::fs::write(gh.dir.path().join("hang-list"), "").unwrap();
+    let mut client = ServeClient::start(&fixture.root(), &fixture.state_dir(), &[], &gh.env());
+    let started = Instant::now();
+    let err = client
+        .call("craie.issue_create", issue(&fixture.root_text(), Some(false)))
+        .expect_err("timeout error");
+    assert!(started.elapsed() < Duration::from_secs(15), "took {:?}", started.elapsed());
+    assert_eq!(err["code"], CODERADAR_ERROR, "{err}");
+    assert_eq!(err["data"]["kind"], "GitHubTimeout", "{err}");
+    let message = err["message"].as_str().unwrap_or_default();
+    assert!(message.contains("nothing was posted"), "{message}");
     assert!(client.finish().success());
 }
 

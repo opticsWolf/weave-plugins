@@ -235,7 +235,7 @@
       "kind": "display",
       "name": "status",
       "label": "Status",
-      "description": "Whether the last run was a dry run, filed the issue, or was refused, and why.",
+      "description": "Whether the last run was a dry run, filed the issue, was refused, timed out, was cancelled, or could not be confirmed, and why.",
       "role": "DISPLAY",
       "datatype": "string",
       "persisted": false,

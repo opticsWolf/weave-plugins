@@ -124,6 +124,7 @@ nothing. To post:
    [github]
    allow_create = true
    # repo = "owner/name"   # only if the Git remote is not the right place
+   # timeout_secs = 60     # stop a gh call after this long (0 means no limit)
    ```
 
 3. For a pull request, push the branch yourself. Craie never pushes.
@@ -138,6 +139,22 @@ repeats that text. @names in your own text notify those people.
 
 Filing is refused when an open issue already has the same title, unless you
 turn on **Allow duplicate**.
+
+Each `gh` call is stopped if it runs past `[github] timeout_secs` (60 seconds
+by default; `0` turns the limit off), or if the call is cancelled. The three
+resulting errors tell you whether anything could have been posted:
+
+- `Cancelled` (JSON-RPC `-32800`): stopped before creating, so nothing was
+  posted.
+- `GitHubTimeout` (`-32000`): `gh` ran past `timeout_secs` before creating, so
+  nothing was posted.
+- `FilingUnconfirmed` (`-32000`): `gh` was stopped (by a cancel or timeout)
+  while creating the issue or pull request. GitHub may already have it, so
+  check GitHub before trying again.
+
+Cancelling a Create Issue or Create Pull Request node in Weave stops `gh`, but
+Weave drops late status and error frames after a detached run is cancelled, so
+the unconfirmed warning is only shown on timeout or over RPC.
 
 ## RPC methods
 

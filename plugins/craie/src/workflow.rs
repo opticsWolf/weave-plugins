@@ -21,7 +21,7 @@ use coderadar::api::{
 };
 use core_indexer::workflow::{
     build_issue_draft_with_config, build_issue_from_diff_with_config, build_pr_brief_with_config,
-    build_pr_check_with_config, create_issue_with_config, create_pr_with_config, WORKFLOW_SCHEMA_VERSION,
+    build_pr_check_with_config, create_issue_cancellable, create_pr_cancellable, WORKFLOW_SCHEMA_VERSION,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value as Json};
@@ -120,17 +120,25 @@ pub fn issue_from_diff(
 }
 
 /// `craie.issue_create`.
-pub fn issue_create(project: &Project, params: IssueCreateParams) -> Result<Json, String> {
+pub fn issue_create(
+    project: &Project,
+    params: IssueCreateParams,
+    cancelled: &dyn Fn() -> bool,
+) -> Result<Json, String> {
     let root = project.root();
     let (config, fingerprint) = effective_config(&root)?;
-    create_issue_with_config(&root, &params, &config, fingerprint)?.to_json()
+    create_issue_cancellable(&root, &params, &config, fingerprint, cancelled)?.to_json()
 }
 
 /// `craie.pr_create`.
-pub fn pr_create(project: &Project, params: PrCreateParams) -> Result<Json, String> {
+pub fn pr_create(
+    project: &Project,
+    params: PrCreateParams,
+    cancelled: &dyn Fn() -> bool,
+) -> Result<Json, String> {
     let root = project.root();
     let (config, fingerprint) = effective_config(&root)?;
-    create_pr_with_config(&root, &params, &config, fingerprint)?.to_json()
+    create_pr_cancellable(&root, &params, &config, fingerprint, cancelled)?.to_json()
 }
 
 #[cfg(test)]
