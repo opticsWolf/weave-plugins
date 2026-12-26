@@ -50,8 +50,9 @@ bobine = "=0.13.2"
 # Brocart is the full OKFgraph server plugin (D12, §10.8). `server` gives the
 # graph database and HTTP op plane; `http-embed` gives the typed per-graph
 # HTTP embedding/rerank/vision selection over embroider's wire and links no
-# ONNX Runtime (`ort`). Pinned to OKFgraph 0.21.5 on crates.io (optional-lane
-# disablement, probe fixes and embroider 0.17.2); see plugins/brocart/src/embedding.rs.
+# ONNX Runtime (`ort`). Pinned to OKFgraph 0.21.5 from crates.io (single-signal
+# search, traverse fix, import_file errors and skipped-picture warnings); see
+# plugins/brocart/src/embedding.rs.
 okfgraph = { version = "=0.21.5", default-features = false, features = ["server", "http-embed"] }
 
 # Plugin HTTP hosts (embroider, bobine and Brocart), model identity and wire types.

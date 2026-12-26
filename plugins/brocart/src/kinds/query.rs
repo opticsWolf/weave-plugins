@@ -33,10 +33,12 @@ fn ask_params(query: &str, mode: &str, top_k: usize) -> Map<String, Json> {
     match mode {
         "vector" => {
             params.insert("target".into(), json!("chunks"));
+            params.insert("retrieval".into(), json!("vector"));
             params.insert("rank".into(), json!("none"));
         }
         "keyword" => {
             params.insert("target".into(), json!("concepts"));
+            params.insert("retrieval".into(), json!("keyword"));
             params.insert("rank".into(), json!("none"));
         }
         "graph" => {
@@ -184,5 +186,35 @@ impl Node for OkfQueryNode {
 
     fn migrate(from_api: u32, state: &str) -> Result<String, String> {
         weave_node::no_migration(Self::KIND, Self::STATE_API, from_api, state)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ask_params_matches_each_mode() {
+        let hybrid = ask_params("q", "hybrid", 8);
+        assert_eq!(hybrid.get("query"), Some(&json!("q")));
+        assert_eq!(hybrid.get("limit"), Some(&json!(8)));
+        assert!(!hybrid.contains_key("target"));
+        assert!(!hybrid.contains_key("retrieval"));
+        assert!(!hybrid.contains_key("rank"));
+
+        let vector = ask_params("q", "vector", 5);
+        assert_eq!(vector.get("target"), Some(&json!("chunks")));
+        assert_eq!(vector.get("retrieval"), Some(&json!("vector")));
+        assert_eq!(vector.get("rank"), Some(&json!("none")));
+
+        let keyword = ask_params("q", "keyword", 5);
+        assert_eq!(keyword.get("target"), Some(&json!("concepts")));
+        assert_eq!(keyword.get("retrieval"), Some(&json!("keyword")));
+        assert_eq!(keyword.get("rank"), Some(&json!("none")));
+
+        let graph = ask_params("q", "graph", 5);
+        assert_eq!(graph.get("target"), Some(&json!("chunks")));
+        assert!(!graph.contains_key("retrieval"));
+        assert!(!graph.contains_key("rank"));
     }
 }

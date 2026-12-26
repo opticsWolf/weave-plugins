@@ -83,15 +83,15 @@
       "kind": "choice",
       "name": "mode",
       "label": "Mode",
-      "description": "What to search. Every mode matches by meaning and by words together; there is no vector-only or keyword-only search.",
+      "description": "How to search: by meaning and words together, by meaning only, by words only, or by graph links.",
       "role": "INTERNAL",
       "datatype": "string",
       "persisted": true,
       "default": "hybrid",
       "options": [
         {"value": "hybrid", "label": "Hybrid (vector and keyword)", "doc": "Searches whole concepts by meaning and words."},
-        {"value": "vector", "label": "Chunks (vector and keyword)", "doc": "Searches text chunks by meaning and words."},
-        {"value": "keyword", "label": "Concepts (same as Hybrid)", "doc": "The same search as Hybrid: whole concepts, by meaning and words."},
+        {"value": "vector", "label": "Vector only", "doc": "Searches text chunks by meaning only."},
+        {"value": "keyword", "label": "Keyword only", "doc": "Searches whole concepts by words only; sends no embedding request."},
         {"value": "graph", "label": "Graph neighbourhood", "doc": "Finds the best chunk, then returns it with the concepts its document links to or is linked from."}
       ]
     },

@@ -112,15 +112,53 @@ mod tests {
     #[test]
     fn search_rank_options_include_cross() {
         let search = kinds().into_iter().find(|d| d["kind"] == "brocart.search").expect("search declaration");
-        let rank = search["controls"]
+        let controls = search["controls"].as_array().expect("controls");
+        let target_idx = controls.iter().position(|c| c["name"] == "target").expect("target control");
+        let retrieval_idx =
+            controls.iter().position(|c| c["name"] == "retrieval").expect("retrieval control");
+        assert_eq!(retrieval_idx, target_idx + 1, "retrieval follows target");
+        let retrieval = &controls[retrieval_idx];
+        assert_eq!(retrieval["default"], "hybrid");
+        let retrieval_options: Vec<&str> = retrieval["options"]
             .as_array()
-            .expect("controls")
+            .expect("options")
             .iter()
-            .find(|c| c["name"] == "rank")
-            .expect("rank control");
+            .filter_map(|o| o["value"].as_str())
+            .collect();
+        assert_eq!(retrieval_options, ["hybrid", "vector", "keyword"]);
+
+        let rank = controls.iter().find(|c| c["name"] == "rank").expect("rank control");
         let options: Vec<&str> =
             rank["options"].as_array().expect("options").iter().filter_map(|o| o["value"].as_str()).collect();
         assert_eq!(options, ["auto", "cross", "none"]);
+    }
+
+    #[test]
+    fn query_mode_labels_match_real_signals() {
+        let query =
+            kinds().into_iter().find(|d| d["kind"] == "brocart.okf_query").expect("okf_query declaration");
+        let mode = query["controls"]
+            .as_array()
+            .expect("controls")
+            .iter()
+            .find(|c| c["name"] == "mode")
+            .expect("mode control");
+        assert_eq!(mode["default"], "hybrid");
+        let options: Vec<(&str, &str)> = mode["options"]
+            .as_array()
+            .expect("options")
+            .iter()
+            .map(|o| (o["value"].as_str().unwrap(), o["label"].as_str().unwrap()))
+            .collect();
+        assert_eq!(
+            options,
+            [
+                ("hybrid", "Hybrid (vector and keyword)"),
+                ("vector", "Vector only"),
+                ("keyword", "Keyword only"),
+                ("graph", "Graph neighbourhood"),
+            ]
+        );
     }
 
     #[test]

@@ -95,6 +95,5 @@ deny = [
 unknown-registry = "deny"
 unknown-git = "deny"
 # weave-node is pinned by rev to opticsWolf/Weave until a Weave tag
-# exists with weave-node 2.0 (see the TODO in Cargo.toml); okfgraph is pinned
-# to opticsWolf/OKFgraph's http-embed branch until it lands in a release.
-allow-git = ["https://github.com/opticsWolf/Weave", "https://github.com/opticsWolf/OKFgraph"]
+# exists with weave-node 2.0 (see the TODO in Cargo.toml).
+allow-git = ["https://github.com/opticsWolf/Weave"]

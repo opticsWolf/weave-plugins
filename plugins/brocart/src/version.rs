@@ -7,10 +7,10 @@
 pub const CRATE_VERSION: &str = env!("CARGO_PKG_VERSION");
 
 /// The `okfgraph` crate version the plugin links.
-pub const OKFGRAPH_VERSION: &str = "0.21.3";
+pub const OKFGRAPH_VERSION: &str = "0.21.5";
 
-/// The `embroider` crate version embroider 0.2.0 is built against.
-pub const EMBROIDER_VERSION: &str = "0.17.1";
+/// The `embroider` crate version this plugin expects.
+pub const EMBROIDER_VERSION: &str = "0.17.2";
 
 /// The `--version` line.
 pub fn version_line() -> String {

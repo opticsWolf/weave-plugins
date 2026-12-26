@@ -109,7 +109,7 @@ fn live_embeddings_come_from_a_locally_built_embroider() {
     // Replace the stub discovery record with the live embroider host's URL.
     let mut record =
         plugin_common::discovery::ServiceRecord::new(embroider.url.clone(), embroider.pid, "0.2.0");
-    record.engine_version = Some("0.17.1".to_string());
+    record.engine_version = Some("0.17.2".to_string());
     plugin_common::discovery::write_record_in(&host.state_dir, "embroider", &record)
         .expect("publish live embroider discovery");
 

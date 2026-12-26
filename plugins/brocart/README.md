@@ -115,17 +115,21 @@ use token values), per-kind `effects` and state API 2. Only
 `brocart.reembed` and `brocart.okf_ingest` detach when the host offers a live
 channel.
 
-Every `brocart.okf_query` mode matches by meaning and by words together.
-`vector` searches text chunks and `keyword` searches whole concepts, the same
-as `hybrid`; neither is a vector-only or keyword-only search. `graph` returns
-the best chunk and the concepts linked with its document. `brocart.search`
-reranks chunks and concepts with `rank = cross`, not images.
+In `brocart.okf_query`, `hybrid` searches whole concepts by meaning and words,
+`vector` searches text chunks by meaning only, `keyword` searches whole
+concepts by words only without sending an embedding request, and `graph`
+returns the best chunk and the concepts linked with its document.
+`brocart.search` accepts `retrieval` (`hybrid`, `vector`, `keyword`) for chunks
+and concepts, and reranks them with `rank = cross`; images support neither
+`retrieval = vector`/`keyword` nor `rank = cross`.
 
 `brocart.okf_ingest` imports Markdown and UTF-8 text files. It refuses PDF and
-Office files (convert them to Markdown or text first) and counts a file it
-could not read as refused, not stored. The `brocart.import` RPC method passes
-OKFgraph's answer through unchanged: an empty `concept_id` (or `concept_ids`)
-means the file was not stored.
+Office files (convert them to Markdown or text first), counts a file it could
+not read as refused with the reason and a hint, and reports skipped pictures
+and warnings in `job_report` and the status line. The `brocart.import` RPC
+method passes OKFgraph's answer through unchanged: `import_file` fails with
+`BAD_VALUE` for a file it cannot read or parse, and `import_files` lists
+unreadable files in `failed`.
 
 ## RPC methods
 
@@ -134,7 +138,9 @@ means the file was not stored.
 `brocart.read`, `brocart.traverse`, `brocart.reembed`, `brocart.pin_info`,
 `brocart.ping`. Graph controls (`db_path`, `bundle_root`, `model_id`,
 `embedding_dim`) are accepted at the top level of each call; remaining
-parameters are the OKFgraph op's own.
+parameters are the OKFgraph op's own. `brocart.traverse` passes through
+OKFgraph's `traverse`, so omitting `relationship` follows `CONTAINS` only
+(pass `relationship: "LINKS_TO"` for linked concepts).
 
 ## Building and testing
 
