@@ -64,7 +64,7 @@
       {
         "name": "job_report",
         "type": "dict",
-        "description": "Totals plus one row per source: its kind, whether it was stored, and the graph's answer or why not."
+        "description": "Totals plus one row per source: its kind, whether it was stored, any skipped pictures or warnings, and the graph's answer or why not."
       },
       {
         "name": "knowledge_graph",
@@ -113,7 +113,7 @@
       "kind": "display",
       "name": "status",
       "label": "Status",
-      "description": "Sources stored and refused, and the database.",
+      "description": "Sources stored, refused, any skipped pictures, and the database.",
       "role": "DISPLAY",
       "datatype": "str",
       "persisted": false,

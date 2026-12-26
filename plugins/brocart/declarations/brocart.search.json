@@ -91,6 +91,21 @@
     },
     {
       "kind": "choice",
+      "name": "retrieval",
+      "label": "Retrieval",
+      "description": "Which search signals to use. Vector and Keyword work with Chunks and Concepts, not Images.",
+      "role": "INTERNAL",
+      "datatype": "string",
+      "persisted": true,
+      "default": "hybrid",
+      "options": [
+        {"value": "hybrid", "label": "Hybrid (vector and keyword)", "doc": "Match by meaning and words together (graph default)."},
+        {"value": "vector", "label": "Vector only", "doc": "Match by meaning only. Not for Images."},
+        {"value": "keyword", "label": "Keyword only", "doc": "Match by words only, with no embedding request. Not for Images."}
+      ]
+    },
+    {
+      "kind": "choice",
       "name": "rank",
       "label": "Rank",
       "description": "Whether a second model reorders the hits. Cross-encoder works with the Chunks and Concepts targets, not Images.",

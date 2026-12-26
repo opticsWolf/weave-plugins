@@ -170,6 +170,41 @@ impl Service {
         assert_eq!(frame["op"], "result", "{kind} failed: {frame}");
         wire::read_values(&frame["outputs"], &payload).expect("result outputs")
     }
+
+    fn compute_ok_with_displays(
+        &mut self,
+        kind: &str,
+        inputs: Vec<(String, Value)>,
+        params: Json,
+    ) -> (Vec<(String, Value)>, Vec<Json>) {
+        let mut outgoing = Outgoing::new();
+        let encoded = outgoing.values(&inputs).expect("encode inputs");
+        self.send(
+            json!({
+                "op": "compute",
+                "kind": kind,
+                "inputs": encoded,
+                "params": params,
+                "state": null,
+                "instance": 0,
+                "can_detach": false,
+            }),
+            &outgoing.payload,
+        );
+        let mut displays = Vec::new();
+        loop {
+            let (frame, payload) = self.recv(Duration::from_secs(120));
+            match frame["op"].as_str() {
+                Some("result") => {
+                    let outputs = wire::read_values(&frame["outputs"], &payload).expect("result outputs");
+                    return (outputs, displays);
+                }
+                Some("display") => displays.push(frame),
+                Some("progress" | "status" | "stream" | "pulse" | "set_state") => {}
+                _ => panic!("{kind} failed or sent unexpected frame: {frame}"),
+            }
+        }
+    }
 }
 
 impl Drop for Service {
@@ -591,10 +626,162 @@ fn ingest_only_counts_files_that_were_stored() {
         assert_eq!(row["would"], if refused_first { "refuse" } else { "import" }, "{name}: {row}");
         assert_eq!(row.get("op").is_none(), refused_first, "{name}: {row}");
     }
+    assert!(
+        rows[0]["error"].as_str().unwrap_or_default().contains("stream did not contain valid UTF-8"),
+        "latin1.txt keeps upstream reason: {}",
+        rows[0]
+    );
+    assert!(
+        rows[1]["error"].as_str().unwrap_or_default().contains("title must be a string or null, got 5"),
+        "front.md keeps upstream reason: {}",
+        rows[1]
+    );
     assert_eq!(rows[10]["ok"], true, "unchanged file: {report}");
     assert_eq!(output(&outputs, "ingested_count"), &Value::Int(5), "{report}");
     assert_eq!(report["ingested"], 5, "{report}");
     assert_eq!(report["refused"], 6, "{report}");
+}
+
+#[test]
+fn keyword_query_and_search_retrieval_send_no_embedding_requests() {
+    let stub = StubEmbroider::start();
+    let mut service = Service::start(&stub);
+    let (hello, _) = service.recv(Duration::from_secs(30));
+    assert_eq!(hello["op"], "hello");
+    let dir = tempfile::tempdir().expect("tempdir");
+    let handle = graph_with_files(
+        &mut service,
+        &dir,
+        &[
+            ("narwhal.md", "---\ntitle: Narwhal\n---\n\nArctic whale with a spiral tusk.\n"),
+            ("desert.md", "---\ntitle: Desert\n---\n\nDry sand dunes under the sun.\n"),
+        ],
+    );
+
+    // Fail every embedding request from here on so keyword mode proves it never
+    // calls Embroider during the query.
+    stub.set_fail_embed(true);
+    let before = stub.embed_requests();
+
+    let query = service.compute_ok(
+        "brocart.okf_query",
+        vec![
+            ("knowledge_graph".to_string(), Value::Json(handle.clone())),
+            ("query".to_string(), Value::Text("narwhal".to_string())),
+        ],
+        json!({"mode": "keyword", "top_k": 5}),
+    );
+    let rows = output_json(&query, "results");
+    assert_eq!(ids(&rows), ["narwhal"], "{rows}");
+    assert_eq!(stub.embed_requests(), before, "keyword query must not call Embroider");
+
+    let search = service.compute_ok(
+        "brocart.search",
+        vec![
+            ("knowledge_graph".to_string(), Value::Json(handle.clone())),
+            ("query".to_string(), Value::Text("spiral tusk".to_string())),
+        ],
+        json!({"target": "concepts", "retrieval": "keyword", "rank": "none", "limit": 5}),
+    );
+    let hits = output_json(&search, "hits");
+    assert_eq!(ids(&hits), ["narwhal"], "{hits}");
+    assert_eq!(stub.embed_requests(), before, "keyword search must not call Embroider");
+
+    // Re-enable Embroider to check default hybrid and vector retrieval.
+    stub.set_fail_embed(false);
+    let before_default = stub.embed_requests();
+    let default_search = service.compute_ok(
+        "brocart.search",
+        vec![
+            ("knowledge_graph".to_string(), Value::Json(handle.clone())),
+            ("query".to_string(), Value::Text("arctic whale".to_string())),
+        ],
+        json!({"target": "chunks", "limit": 5}),
+    );
+    assert!(
+        !output_json(&default_search, "hits").as_array().unwrap().is_empty(),
+        "saved graph without retrieval control defaults to hybrid"
+    );
+    assert!(stub.embed_requests() > before_default, "default hybrid embeds the query");
+
+    let before_vector = stub.embed_requests();
+    let vector_search = service.compute_ok(
+        "brocart.search",
+        vec![
+            ("knowledge_graph".to_string(), Value::Json(handle.clone())),
+            ("query".to_string(), Value::Text("sand dunes".to_string())),
+        ],
+        json!({"target": "chunks", "retrieval": "vector", "limit": 5}),
+    );
+    let vector_hits = output_json(&vector_search, "hits");
+    assert!(!vector_hits.as_array().unwrap().is_empty(), "{vector_hits}");
+    assert!(stub.embed_requests() > before_vector, "vector search embeds the query");
+
+    for bad in ["vector", "keyword"] {
+        let (frame, _) = service.compute(
+            "brocart.search",
+            vec![
+                ("knowledge_graph".to_string(), Value::Json(handle.clone())),
+                ("query".to_string(), Value::Text("whale".to_string())),
+            ],
+            json!({"target": "images", "retrieval": bad}),
+            0,
+            false,
+        );
+        assert_eq!(frame["op"], "error", "{bad}: {frame}");
+        let text = frame.to_string();
+        assert!(text.contains("set 'retrieval' to 'hybrid'"), "{bad}: {text}");
+        assert!(!text.contains("search was refused"), "refused before the op: {bad}: {text}");
+    }
+
+    service.send_frame(json!({"op": "bye"}));
+    assert_eq!(service.wait_exit(Duration::from_secs(30)).code(), Some(0));
+}
+
+#[test]
+fn ingest_reports_skipped_pictures_and_warnings() {
+    let stub = StubEmbroider::start();
+    let mut service = Service::start(&stub);
+    let (hello, _) = service.recv(Duration::from_secs(30));
+    assert_eq!(hello["op"], "hello");
+    let dir = tempfile::tempdir().expect("tempdir");
+    let graph = service.compute_ok(
+        "brocart.knowledge_graph",
+        vec![],
+        json!({"db_path": db_path(&dir), "embedding_dim": "512"}),
+    );
+    let handle = output_json(&graph, "knowledge");
+    let note = dir.path().join("illustrated.md");
+    std::fs::write(&note, "# Illustrated\n\nSee ![diagram](missing.png) for details.\n").expect("write note");
+
+    let (outputs, displays) = service.compute_ok_with_displays(
+        "brocart.okf_ingest",
+        vec![
+            ("knowledge_graph".to_string(), Value::Json(handle)),
+            ("sources".to_string(), Value::Json(json!([note.to_string_lossy()]))),
+        ],
+        json!({}),
+    );
+    assert_eq!(output(&outputs, "ingested_count"), &Value::Int(1));
+    let report = output_json(&outputs, "job_report");
+    assert_eq!(report["skipped_images"], 1, "{report}");
+    let row = &report["sources"][0];
+    assert_eq!(row["ok"], true, "{report}");
+    assert_eq!(row["skipped_images"], 1, "{row}");
+    assert_eq!(row["answer"]["skipped_images"], 1, "{row}");
+    let warnings = row["warnings"].as_array().expect("source warnings");
+    assert_eq!(warnings.len(), 1, "{row}");
+    assert!(warnings[0].as_str().unwrap_or_default().contains("missing.png"), "{row}");
+    assert_eq!(row["answer"]["warnings"], json!(warnings), "{row}");
+
+    let status_text = displays.iter().map(Json::to_string).collect::<Vec<_>>().join(" ");
+    assert!(
+        status_text.contains("1 picture(s) skipped"),
+        "status line should mention skipped pictures: {status_text}"
+    );
+
+    service.send_frame(json!({"op": "bye"}));
+    assert_eq!(service.wait_exit(Duration::from_secs(30)).code(), Some(0));
 }
 
 #[test]

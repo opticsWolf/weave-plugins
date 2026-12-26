@@ -51,6 +51,7 @@ pub struct StubState {
     pub models_requests: usize,
     pub fail_load: bool,
     pub fail_load_status: u16,
+    pub fail_embed: bool,
     pub disallowed_status: u16,
     pub embed_batches: Vec<usize>,
     pub rerank_bodies: Vec<Json>,
@@ -141,7 +142,7 @@ impl StubEmbroider {
     pub fn publish_discovery(&self, state_dir: &Path) {
         let mut record =
             plugin_common::discovery::ServiceRecord::new(self.url.clone(), std::process::id(), "0.2.0");
-        record.engine_version = Some("0.17.1".to_string());
+        record.engine_version = Some("0.17.2".to_string());
         plugin_common::discovery::write_record_in(state_dir, "embroider", &record)
             .expect("publish stub embroider discovery");
     }
@@ -186,6 +187,10 @@ impl StubEmbroider {
             .find(|view| view.kind == "embed")
             .map(|view| (view.model_id.clone(), view.dim.unwrap_or(0)))
             .or_else(|| state.fallback.clone())
+    }
+
+    pub fn set_fail_embed(&self, fail: bool) {
+        self.state.lock().unwrap_or_else(|e| e.into_inner()).fail_embed = fail;
     }
 
     pub fn embed_batches(&self) -> Vec<usize> {
@@ -274,7 +279,7 @@ fn route(
     };
     match (method, rest.as_str()) {
         ("GET", "/health") => {
-            (200, json!({"ok": true, "status": "ok", "engine": "embroider", "version": "0.17.1"}))
+            (200, json!({"ok": true, "status": "ok", "engine": "embroider", "version": "0.17.2"}))
         }
         ("POST", "/admin/load") => {
             st.admin_loads += 1;
@@ -362,6 +367,10 @@ fn route(
             }
         }
         ("POST", "/v1/embeddings") | ("POST", "/embeddings") => {
+            st.embed_requests += 1;
+            if st.fail_embed {
+                return (500, json!({"error": {"message": "stub embedder is down"}}));
+            }
             let (model_id, dim) = match &view {
                 Some(view) if view.kind == "embed" => {
                     (view.model_id.clone(), view.dim.unwrap_or(512).max(1) as usize)
@@ -381,7 +390,6 @@ fn route(
                     .map(|(model_id, dim)| (model_id, dim.max(1) as usize))
                     .unwrap_or_else(|| ("google/embeddinggemma-2".to_string(), 512)),
             };
-            st.embed_requests += 1;
             let inputs: Vec<String> = match request.get("input") {
                 Some(Json::String(text)) => vec![text.clone()],
                 Some(Json::Array(items)) => {
@@ -519,7 +527,7 @@ fn model_row(view: &StubView, st: &StubState) -> Json {
         "precision": "fp32",
         "space": space,
         "device": "cpu",
-        "engine_version": "0.17.1",
+        "engine_version": "0.17.2",
         "contract": "embroider/1",
         "revision": "stub-rev-1",
     });

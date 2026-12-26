@@ -21,9 +21,8 @@ const DOCUMENT_SUFFIXES: [&str; 14] =
     ["pdf", "doc", "docx", "docm", "xls", "xlsx", "xlsm", "ppt", "pptx", "pptm", "odt", "ods", "odp", "rtf"];
 const DOCUMENT_REFUSED: &str =
     "a PDF or Office file cannot be imported: convert it to Markdown or text first";
-/// OKFgraph only logs a file it cannot parse and answers with an empty id.
-const NOT_STORED: &str = "not stored: the file could not be read. Save it as UTF-8 text, and check its \
-                          front matter if it has one";
+/// Hint appended to `import_file` `BAD_VALUE` errors so users know what to check.
+const IMPORT_HINT: &str = "save the file as UTF-8 text, and check its front matter if it has one";
 const NO_GRAPH: &str = "No knowledge graph connected: wire a brocart.knowledge_graph handle into \
                         'knowledge_graph', or name a database in 'db_path'.";
 
@@ -198,6 +197,16 @@ fn strings_of(value: Option<&Json>) -> Vec<String> {
     }
 }
 
+fn skipped_images_count(answer: &Json) -> i64 {
+    if let Some(count) = answer.get("skipped_images").and_then(Json::as_i64) {
+        return count;
+    }
+    if let Some(counts) = answer.get("skipped_images").and_then(Json::as_object) {
+        return counts.values().filter_map(Json::as_i64).sum();
+    }
+    answer.get("skipped_image_count").and_then(Json::as_i64).unwrap_or(0)
+}
+
 impl Compute for OkfIngestNode {
     fn compute(&mut self, ctx: &mut Ctx) -> Result<(), String> {
         let Some(options) = self.graph.clone() else {
@@ -214,6 +223,7 @@ impl Compute for OkfIngestNode {
         let manager = graphs::manager();
         let mut rows = Vec::with_capacity(sources.len());
         let mut ingested = 0i64;
+        let mut skipped_images = 0i64;
         for source in &sources {
             let (op, params) = match source {
                 Source::File(path) => {
@@ -248,20 +258,29 @@ impl Compute for OkfIngestNode {
             if let Some(object) = row.as_object_mut() {
                 object.insert("op".into(), json!(op));
                 match manager.call_op(options.clone(), op, &params, false) {
-                    Ok(answer)
-                        if op == "import_file" && answer["concept_id"].as_str().unwrap_or("").is_empty() =>
-                    {
-                        object.insert("ok".into(), json!(false));
-                        object.insert("error".into(), json!(NOT_STORED));
-                    }
                     Ok(answer) => {
+                        let skipped = skipped_images_count(&answer);
+                        skipped_images += skipped;
+                        if skipped > 0 {
+                            object.insert("skipped_images".into(), json!(skipped));
+                        }
+                        if let Some(warnings) =
+                            answer.get("warnings").and_then(Json::as_array).filter(|w| !w.is_empty())
+                        {
+                            object.insert("warnings".into(), Json::Array(warnings.clone()));
+                        }
                         object.insert("ok".into(), json!(true));
                         object.insert("answer".into(), answer);
                         ingested += 1;
                     }
                     Err(error) => {
                         object.insert("ok".into(), json!(false));
-                        object.insert("error".into(), json!(error));
+                        let message = if op == "import_file" && error.starts_with("BAD_VALUE:") {
+                            format!("{error} ({IMPORT_HINT})")
+                        } else {
+                            error
+                        };
+                        object.insert("error".into(), json!(message));
                     }
                 }
             }
@@ -270,7 +289,7 @@ impl Compute for OkfIngestNode {
         let refused = rows.iter().filter(|row| row["ok"] != json!(true)).count();
         let total = sources.len();
         self.ingested_count = ingested;
-        self.job_report = json!({
+        let mut report = json!({
             "mode": "live",
             "db_path": db,
             "namespace": namespace,
@@ -279,6 +298,10 @@ impl Compute for OkfIngestNode {
             "refused": refused,
             "sources": rows,
         });
+        if skipped_images > 0 {
+            report["skipped_images"] = json!(skipped_images);
+        }
+        self.job_report = report;
         let fallback = json!({
             "db_path": db,
             "bundle_root": options.bundle_root.clone(),
@@ -288,6 +311,8 @@ impl Compute for OkfIngestNode {
         self.knowledge_graph = self.input_handle.clone().unwrap_or(fallback);
         let status = if total == 0 {
             format!("nothing to ingest · {db}")
+        } else if skipped_images > 0 {
+            format!("{ingested} of {total} ingested · {refused} refused · {skipped_images} picture(s) skipped · {db}")
         } else {
             format!("{ingested} of {total} ingested · {refused} refused · {db}")
         };
