@@ -27,7 +27,7 @@ use serde_json::{json, Map, Value};
 
 /// Settings a request may pass; the rest stay at their defaults, so the
 /// canonical key cannot be poisoned by typos.
-const SETTINGS: [&str; 11] = [
+const SETTINGS: [&str; 13] = [
     "routing_mode",
     "extract_images",
     "device",
@@ -39,6 +39,8 @@ const SETTINGS: [&str; 11] = [
     "image_mode",
     "render_dpi",
     "formula_dpi",
+    "min_figure_area_pts",
+    "append_unreferenced_images",
 ];
 
 /// One converter and when it was last used.
@@ -429,6 +431,22 @@ mod tests {
             "use_onnx": false,
         }));
         assert_eq!(key, r#"{"routing_mode":"never","use_onnx":false}"#);
+    }
+
+    #[test]
+    fn every_setting_reaches_the_converter_config() {
+        let defaults = serde_json::to_value(ConverterConfig::default()).expect("defaults");
+        for name in SETTINGS {
+            assert!(defaults.get(name).is_some(), "bobine has no setting {name}");
+        }
+        let config = config_from(
+            &json!({"render_dpi": 150, "min_figure_area_pts": 0, "append_unreferenced_images": false}),
+            Device::Cpu,
+        )
+        .expect("config");
+        assert_eq!(config.render.render_dpi, 150);
+        assert_eq!(config.render.min_figure_area_pts, 0.0);
+        assert!(!config.render.append_unreferenced_images);
     }
 
     #[test]
