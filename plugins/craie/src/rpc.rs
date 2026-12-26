@@ -89,6 +89,9 @@ pub enum Shape {
     Rows,
 }
 
+/// Runs a method; the last argument says whether the caller cancelled.
+pub type Call = fn(&Project, Json, &dyn Fn() -> bool) -> Result<Json, String>;
+
 /// One `craie.*` method.
 pub struct Method {
     pub name: &'static str,
@@ -104,8 +107,9 @@ pub struct Method {
     pub hints: &'static [(&'static str, &'static str)],
     /// Fields a useful call must set.
     pub required: &'static [&'static str],
-    /// Decode the params and call the project.
-    pub call: fn(&Project, Json) -> Result<Json, String>,
+    /// Decode the params and call the project. The last argument says whether
+    /// the caller cancelled; only filing asks it, to stop a running `gh`.
+    pub call: Call,
     /// Decode the params only (contract tests).
     pub check: fn(Json) -> Result<(), String>,
 }
@@ -189,7 +193,7 @@ macro_rules! api {
             defaults: || encode(<$params>::default()),
             hints: &[$($(($field, $ty)),*)?],
             required: &[$($($req),*)?],
-            call: |project, params| {
+            call: |project, params, _| {
                 let params: $params = decode(params)?;
                 project.$method(params).map(encode)
             },
@@ -212,7 +216,7 @@ macro_rules! workflow {
             defaults: || encode(WorkflowParams::<$params>::default()),
             hints: &[$(($field, $ty)),*],
             required: &[],
-            call: |project, params| workflow::$function(project, decode(params)?),
+            call: |project, params, _| workflow::$function(project, decode(params)?),
             check: |params| decode::<WorkflowParams<$params>>(params).map(|_| ()),
         }
     };
@@ -232,7 +236,7 @@ macro_rules! filing {
             defaults: || encode(<$params>::default()),
             hints: &[$(($field, $ty)),*],
             required: &[],
-            call: |project, params| workflow::$function(project, decode(params)?, &|| false),
+            call: |project, params, cancelled| workflow::$function(project, decode(params)?, cancelled),
             check: |params| decode::<$params>(params).map(|_| ()),
         }
     };
@@ -248,7 +252,7 @@ fn meta(name: &'static str, summary: &'static str) -> Method {
         defaults: || json!({}),
         hints: &[],
         required: &[],
-        call: |_, _| Err("EngineError: meta methods are answered by the dispatcher".to_string()),
+        call: |_, _, _| Err("EngineError: meta methods are answered by the dispatcher".to_string()),
         check: |_| Ok(()),
     }
 }
@@ -266,7 +270,7 @@ static METHODS: LazyLock<Vec<Method>> = LazyLock::new(|| {
             defaults: || encode(CraieSearchParams::default()),
             hints: &[("kind", "string")],
             required: &["query"],
-            call: |project, params| search(project, decode(params)?),
+            call: |project, params, _| search(project, decode(params)?),
             check: |params| decode::<CraieSearchParams>(params).map(|_| ()),
         },
         api!(
@@ -465,7 +469,7 @@ static METHODS: LazyLock<Vec<Method>> = LazyLock::new(|| {
             defaults: || encode(FileParams::default()),
             hints: &[],
             required: &["file"],
-            call: |project, params| {
+            call: |project, params, _| {
                 let params: FileParams = decode(params)?;
                 core_indexer::api::history_of_git(&project.root(), &params.file)
             },
@@ -480,7 +484,7 @@ static METHODS: LazyLock<Vec<Method>> = LazyLock::new(|| {
             defaults: || encode(FileParams::default()),
             hints: &[],
             required: &["file"],
-            call: |project, params| {
+            call: |project, params, _| {
                 let params: FileParams = decode(params)?;
                 core_indexer::api::git_blame(&project.root().to_string_lossy(), &params.file)
             },
@@ -782,31 +786,23 @@ pub fn dispatch(
     }
     let handle = registry.acquire(&root).map_err(api_error)?;
     match method.access {
-        Access::Read | Access::Meta => (method.call)(handle.project(), params).map_err(api_error),
+        Access::Read | Access::Meta => {
+            (method.call)(handle.project(), params, &|| host.cancelled()).map_err(api_error)
+        }
         Access::Publish => {
             // Opening the project can take a while: a call cancelled in the
             // meantime must not post. While `gh` runs, it checks this flag too.
             if host.cancelled() {
                 return Err(cancelled(name));
             }
-            let cancel = || host.cancelled();
-            let result = match method.name {
-                "craie.issue_create" => {
-                    decode(params).and_then(|p| workflow::issue_create(handle.project(), p, &cancel))
-                }
-                "craie.pr_create" => {
-                    decode(params).and_then(|p| workflow::pr_create(handle.project(), p, &cancel))
-                }
-                _ => (method.call)(handle.project(), params),
-            };
-            result.map_err(api_error)
+            (method.call)(handle.project(), params, &|| host.cancelled()).map_err(api_error)
         }
         Access::Write => {
             let _write = handle.write();
             if host.cancelled() {
                 return Err(cancelled(name));
             }
-            (method.call)(handle.project(), params).map_err(api_error)
+            (method.call)(handle.project(), params, &|| host.cancelled()).map_err(api_error)
         }
         Access::Reindex => run_long(registry, method, handle, params, host),
     }
@@ -841,7 +837,7 @@ fn run_long(
                 return None;
             }
             let _ = tx.send(Event::Progress(0.1, label));
-            Some((method.call)(handle.project(), params))
+            Some((method.call)(handle.project(), params, &|| worker_stop.load(Ordering::Acquire)))
         }));
         let result = match result {
             Ok(Some(result)) => result,

@@ -254,7 +254,7 @@ pub fn cases(project: &Project, git: bool) -> Vec<(&'static str, Json)> {
 /// Call the same method on CodeRadar directly (the parity oracle).
 pub fn direct(project: &Project, method: &str, params: &Json) -> Result<Json, String> {
     let spec = craie::rpc::method(method).unwrap_or_else(|| panic!("{method} is in the table"));
-    (spec.call)(project, params.clone())
+    (spec.call)(project, params.clone(), &|| false)
 }
 
 /// Drop fields that differ between two runs of the same call (clock time,
