@@ -37,7 +37,7 @@ bobine-plugin --listen 127.0.0.1:0 --device cpu --idle 0
 | Route | Serves | Shape |
 |---|---|---|
 | `GET /health` | — | `{ok, status, engine:"bobine", engine_version, crate_version, bobine_version, embroider_version, ort_version, ort_crate_version, ort_dylib, ort_dylib_exists, ort_source, providers, device, requested_device, warm_converters[], exposed, warning, auth}` |
-| `POST /v1/convert` | bobine | NDJSON: `{"page","total"}` lines, then the result `{md_path, image_dir, page_count, image_count, data_files, document:true, describe}` or `{"error", "path"}` |
+| `POST /v1/convert` | bobine | NDJSON: `{"page","total"}` lines, then the result `{md_path, image_dir, page_count, image_count, data_files, document:true, describe, report, warnings}` or `{"error", "path"}` |
 | `POST /admin/shutdown` | — | `{ok:true, shutting_down:true}`; the host stops after answering |
 
 `/v1/convert` takes `{path, output_dir, settings?}` where `settings` is a
@@ -64,7 +64,7 @@ refused; once configured it warns on stderr and in `/health` (`exposed: true`).
 | `--cache-dir <DIR>` | hub default | Hugging Face hub cache (alias `--models-dir`) |
 | `--idle <SECS>` | `600` | close an idle converter after this long; `0` keeps converters until exit |
 | `--token-stdin` | off | read the admin bearer token from one line on stdin (standalone only; EOF on stdin also stops the host) |
-| `-h, --help` / `-V, --version` | — | usage / `bobine-plugin 0.2.1 (bobine 0.13.0, embroider 0.17.1)` |
+| `-h, --help` / `-V, --version` | — | usage / `bobine-plugin 0.2.1 (bobine 0.13.2, embroider 0.17.2)` |
 
 Without `--token-stdin` the admin token is read from `BOBINE_PLUGIN_TOKEN`,
 falling back to `SILK_ONNX_TOKEN`. The token is never logged or published;
@@ -87,7 +87,7 @@ path is written back to `ORT_DYLIB_PATH` before bobine/ort touches the library,
 and `/health` reports `ort_dylib`, `ort_dylib_exists` and `ort_source`
 (`env` or `embroider`).
 
-Both `bobine` 0.13 and `embroider` 0.17.1 pin `ort =2.0.0-rc.13`.
+Both `bobine` 0.13.2 and `embroider` 0.17.2 pin `ort =2.0.0-rc.13`.
 The library is asked for its version at startup, before anything is served:
 1.28 or newer is needed, and an older one stops the host with a message naming
 the file. `/health` reports it as `ort_version`, alongside `ort_crate_version`.
@@ -103,8 +103,8 @@ After the HTTP listener is bound (in both modes), the host atomically writes
   "url": "http://127.0.0.1:52341",
   "pid": 12345,
   "version": "0.2.1",
-  "engine_version": "0.17.1",
-  "ort_version": null,
+  "engine_version": "0.13.2",
+  "ort_version": "1.28.0",
   "started_at": 1766300000
 }
 ```
@@ -126,7 +126,7 @@ and `gpu`. It shares the process-wide warm converter pool with `/v1/convert`.
   `<parent>/<stem>_converted`), `settings` (multiline JSON object, default
   `{}`).
 - **Displays**: `preview` (Markdown display), `progress` (0..1, with page
-  messages).
+  messages and any conversion warnings when a run degrades).
 - **Outputs**: `markdown` (string), `md_path` (`filepath`), `assets_dir`
   (`dirpath`), `assets` (JSON list of staged image + data files), `data_files`
   (JSON list of Excel CSV/JSON siblings), `page_count` (int), `image_count`

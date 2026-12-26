@@ -42,7 +42,7 @@ never the announcement line. Logs go to stderr, as in standalone mode.
 
 | Route | Serves | Shape |
 |---|---|---|
-| `GET /health` | — | `{ok, status, engine, engine_version, crate_version, ort_version, ort_dylib, ort_dylib_exists, providers, device, requested_device, loaded[], views[], pins{}, auth, exposed, warning, runtime{}}` |
+| `GET /health` | — | `{ok, status, engine, engine_version, crate_version, ort_version, ort_dylib, ort_dylib_exists, ort_problem, providers, device, requested_device, loaded[], views[], pins{}, auth, exposed, warning, runtime{}}` |
 | `GET /v1/models` (and `/models`) | identity | `{"object":"list","data":[identity, ...]}` — okfgraph's `docs/external-api.md` |
 | `POST /v1/embeddings` | `embed` | OpenAI embeddings shape, `task`/`input_type`, `dimensions` must equal the served width |
 | `POST /v1/images/embeddings` | `vision` | base64 images, one embedding each |
@@ -67,7 +67,7 @@ compatible.
 
 The `space` string in an identity is the vector-space pin
 (`embroider/<model>@<revision>:<precision>:<dim>:<max_length>:<tuning>:v1`).
-Equal `space` means identical vectors. `engine_version` is `0.17.1`, the
+Equal `space` means identical vectors. `engine_version` is `0.17.2`, the
 embroider crate this workspace pins.
 
 ### Wire compatibility with `silk-onnx-serve`
@@ -76,7 +76,7 @@ The model wire, status codes, body limit, admin guard, `--token-stdin` /
 `SILK_ONNX_TOKEN` behavior and `{"url","pid"}` announcement line are unchanged
 from Silk's `silk-onnx-serve`. The differences are:
 
-- `--version` prints `embroider-plugin <version> (embroider 0.17.1)`. Keeping
+- `--version` prints `embroider-plugin <version> (embroider 0.17.2)`. Keeping
   the package name avoids an earlier `embroider ` token that Silk's version
   parser would read as the engine version.
 - `POST /v1/convert` moved to the bobine plugin.
@@ -112,14 +112,14 @@ and then the temp directory), overridable with `WEAVE_PLUGINS_STATE_DIR`.
   "url": "http://127.0.0.1:52341",
   "pid": 12345,
   "version": "0.2.1",
-  "engine_version": "0.17.1",
-  "ort_version": null,
+  "engine_version": "0.17.2",
+  "ort_version": "1.28.0",
   "started_at": 1766300000
 }
 ```
 
-`ort_version` is `null` because `ort` 2.0-rc exposes no version string through
-its public API (the same reason `/health` reports `null`). A normal exit
+`ort_version` is the version string the loaded ONNX Runtime library reports at
+startup (also exposed by `/health`). A normal exit
 removes the record; a crash leaves it, and `find_running` treats a record as
 stale when its pid is gone or `GET /health` does not answer `200` within 750 ms
 (a dead pid's record is deleted). `connect_or_spawn` is the tiny client helper:
@@ -177,7 +177,7 @@ Same flags as `silk-onnx-serve`, plus the two plugin modes/flags:
 | `--idle` | `600` | unload an ad-hoc view after this long unused; `0` keeps everything until the process stops. Views opened by `/admin/load` stay until `/admin/unload` |
 | `--token-stdin` | off | read the admin bearer token from **one line on stdin** (else `SILK_ONNX_TOKEN`) |
 | `-h`, `--help` | — | usage text |
-| `-V`, `--version` | — | `embroider-plugin <crate> (embroider 0.17.1)` |
+| `-V`, `--version` | — | `embroider-plugin <crate> (embroider 0.17.2)` |
 
 ## Exposure
 

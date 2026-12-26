@@ -210,7 +210,7 @@ fn service_answers_the_weave_node_handshake_serves_http_and_stops_on_bye() {
     assert!(url.starts_with("http://127.0.0.1:"), "{url}");
     assert_eq!(record["pid"], service.child.id());
     assert_eq!(record["version"], env!("CARGO_PKG_VERSION"));
-    assert_eq!(record["engine_version"], "0.17.1");
+    assert_eq!(record["engine_version"], "0.17.2");
 
     let (status, answer) = get_health(&url);
     assert_eq!(status, 200, "{answer}");

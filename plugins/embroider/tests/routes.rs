@@ -48,7 +48,8 @@ fn health_reports_engine_providers_and_no_models_loaded() {
     assert_eq!(health["ok"], true);
     assert_eq!(health["status"], "ok");
     assert_eq!(health["engine"], "embroider");
-    assert_eq!(health["engine_version"], "0.17.1");
+    assert_eq!(health["engine_version"], "0.17.2");
+    assert!(health.as_object().expect("health object").contains_key("ort_problem"), "{health}");
     assert_eq!(health["device"], "cpu");
     assert_eq!(health["providers"][0], "cpu");
     assert_eq!(health["loaded"].as_array().map(Vec::len), Some(0));
@@ -225,7 +226,7 @@ fn version_names_the_crate_and_the_embroider_it_was_built_against() {
         // The manager greps both halves before it spawns this host.
         assert_eq!(
             stdout.trim(),
-            format!("embroider-plugin {} (embroider {})", env!("CARGO_PKG_VERSION"), "0.17.1"),
+            format!("embroider-plugin {} (embroider {})", env!("CARGO_PKG_VERSION"), "0.17.2"),
             "{flag}"
         );
     }

@@ -20,7 +20,9 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use bobine::config::Device;
-use bobine::{ConvertedDocument, ConverterConfig, HybridConverter, ProgressHooks};
+use bobine::{
+    ConversionReport, ConvertedDocument, ConverterConfig, HybridConverter, ProgressHooks, RunStatus,
+};
 use serde_json::{json, Map, Value};
 
 /// Settings a request may pass; the rest stay at their defaults, so the
@@ -211,8 +213,43 @@ pub fn describe(converter: &HybridConverter) -> Value {
     })
 }
 
+/// Plain-English warning lines from a conversion report, one per page issue.
+pub fn report_warnings(report: &ConversionReport) -> Vec<String> {
+    report
+        .issues
+        .iter()
+        .map(|issue| format!("page {} ({}): {}", issue.page + 1, issue.kind.as_str(), issue.message))
+        .collect()
+}
+
+/// One-line summary of the conversion report for the node's status line.
+pub fn status_line(report: &ConversionReport) -> String {
+    match report.issues.as_slice() {
+        [] if report.status == RunStatus::Success => "converted".to_string(),
+        [] => format!("converted ({})", report.status.as_str()),
+        [issue] => format!(
+            "converted with 1 warning: page {} ({}): {}",
+            issue.page + 1,
+            issue.kind.as_str(),
+            issue.message
+        ),
+        issues => {
+            let mut kinds: Vec<&str> = Vec::new();
+            for issue in issues {
+                let kind = issue.kind.as_str();
+                if !kinds.contains(&kind) {
+                    kinds.push(kind);
+                }
+            }
+            format!("converted with {} warnings ({})", issues.len(), kinds.join(", "))
+        }
+    }
+}
+
 /// What one conversion answered, as the last NDJSON line.
-pub fn result_line(document: &ConvertedDocument, describe: Value) -> Value {
+pub fn result_line(document: &ConvertedDocument, describe: Value, report: &ConversionReport) -> Value {
+    let report_json = serde_json::to_value(report).unwrap_or(Value::Null);
+    let warnings = report_warnings(report);
     json!({
         "md_path": document.md_path.to_string_lossy(),
         "image_dir": document.image_dir.to_string_lossy(),
@@ -221,20 +258,23 @@ pub fn result_line(document: &ConvertedDocument, describe: Value) -> Value {
         "data_files": document.data_files.iter().map(|p| p.to_string_lossy()).collect::<Vec<_>>(),
         "document": true,
         "describe": describe,
+        "report": report_json,
+        "warnings": warnings,
     })
 }
 
-/// One completed conversion: the document bundle and the converter's runtime
-/// report.
+/// One completed conversion: the document bundle, runtime report and
+/// conversion report.
 pub struct Converted {
     pub document: ConvertedDocument,
     pub describe: Value,
+    pub report: ConversionReport,
 }
 
 impl Converted {
     /// The last NDJSON line `/v1/convert` answers.
     pub fn result_line(&self) -> Value {
-        result_line(&self.document, self.describe.clone())
+        result_line(&self.document, self.describe.clone(), &self.report)
     }
 }
 
@@ -269,8 +309,9 @@ pub fn convert_document(
         return Err("stopped: the client stopped reading the answer".to_string());
     }
     entry.documents.fetch_add(1, Ordering::Relaxed);
+    let report = converter.last_report().clone();
     let describe = describe(&converter);
-    Ok(Converted { document, describe })
+    Ok(Converted { document, describe, report })
 }
 
 /// Convert one document and return the `/v1/convert` result line.
@@ -409,5 +450,31 @@ mod tests {
             cpu.acquire(&json!({"routing_mode": "never", "device": "cuda"})).expect("acquire cuda override");
         let described = describe(&overridden.converter.lock().expect("lock"));
         assert_eq!(described["device_requested"], "cuda", "{described}");
+    }
+
+    #[test]
+    fn report_warnings_and_status_line_show_partial_conversions() {
+        use bobine::{IssueKind, PageIssue};
+
+        let clean = ConversionReport::default();
+        assert!(report_warnings(&clean).is_empty());
+        assert_eq!(status_line(&clean), "converted");
+
+        let mut single = ConversionReport::default();
+        single.status = RunStatus::PartialSuccess;
+        single.pages_total = 3;
+        single.pages_done = 3;
+        single.issues.push(PageIssue::new(2, IssueKind::MissingFigure, "no picture emitted"));
+        assert_eq!(report_warnings(&single), vec!["page 3 (missing_figure): no picture emitted"]);
+        assert_eq!(
+            status_line(&single),
+            "converted with 1 warning: page 3 (missing_figure): no picture emitted"
+        );
+
+        let mut multiple = single.clone();
+        multiple.issues.push(PageIssue::new(4, IssueKind::ModelFallback, "onnx failed"));
+        multiple.issues.push(PageIssue::new(5, IssueKind::MissingFigure, "no picture emitted"));
+        assert_eq!(report_warnings(&multiple).len(), 3);
+        assert_eq!(status_line(&multiple), "converted with 3 warnings (missing_figure, model_fallback)");
     }
 }

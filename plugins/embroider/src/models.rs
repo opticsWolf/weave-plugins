@@ -134,7 +134,7 @@ pub struct EngineKey {
     /// The precision tier that landed on this host's device, not the tier that
     /// was asked for: `auto` on CPU and an explicit `fp32` open one session.
     pub precision: Precision,
-    /// The effective ceiling. embroider 0.17.1 bakes `max_length` into its
+    /// The effective ceiling. embroider 0.17.2 bakes `max_length` into its
     /// private tokenizer at `open()`, so two ceilings are two sessions.
     pub max_length: usize,
 }

@@ -19,8 +19,10 @@
 use std::ffi::{c_char, c_void, CStr};
 use std::path::{Path, PathBuf};
 
-/// The oldest ONNX Runtime 1.x the pinned `ort` crate can use. The release
-/// archives ship exactly this one (`.github/workflows/release.yml`).
+/// The oldest ONNX Runtime 1.x the release archives ship and this check
+/// accepts (`.github/workflows/release.yml`). `ort 2.0.0-rc.13` accepts 1.27+
+/// (`ort::MINOR_VERSION` is 27, which `embroider 0.17.2` checks), so this
+/// check is stricter and every library it accepts also passes `embroider`.
 pub const MIN_MINOR: u32 = 28;
 
 /// Environment variable naming an explicit ONNX Runtime library.
