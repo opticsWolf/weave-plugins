@@ -5,17 +5,51 @@ described in `RELEASING.md`.
 
 ## Unreleased
 
+### Craie
+
+- Create Issue and Create Pull Request no longer wait forever when `gh` hangs.
+  Each `gh` call stops after 60 seconds; set `timeout_secs` under `[github]` in
+  `.coderadar.toml` to change that, or `0` for no limit.
+- Cancelling either node now stops `gh`. Errors say whether anything was
+  posted: `Cancelled` and `GitHubTimeout` mean nothing was, and
+  `FilingUnconfirmed` means GitHub may already have it, so check there before
+  you try again. If you cancel the node in Weave, Weave does not show that
+  last warning.
+- Updated CodeRadar from 0.20.2 to 0.20.5. With language servers on, looking
+  up definitions in an unchanged file no longer makes the server read it again.
+
+### Embroider
+
+- `/health` says what is wrong with ONNX Runtime in `ort_problem`.
+- Updated the embroider engine from 0.17.1 to 0.17.2. Models and vectors are
+  unchanged, so existing graphs need no re-embedding.
+
+### Bobine
+
+- Conversions report problems that did not stop them: the node shows the
+  warnings in its status, and `/v1/convert` returns `report` and `warnings`.
+- Two more settings: `min_figure_area_pts` leaves out small pictures, and
+  `append_unreferenced_images` set to `false` drops the picture gallery at the
+  end of the document.
+- Updated the bobine engine from 0.13.0 to 0.13.2.
+
 ### Brocart
 
+- Knowledge Query's "Vector only" and "Keyword only" modes now do what they
+  say. Vector only searches text chunks by meaning; Keyword only searches whole
+  concepts by words. Before, both matched by meaning and words together, so a
+  saved graph that uses either can return different results.
+- Knowledge Search has a new Retrieval setting with the same choice for chunks
+  and concepts. Saved graphs keep the combined search.
+- Knowledge Ingest says why a file was refused, and reports skipped pictures
+  and warnings.
+- Updated OKFgraph from 0.21.3 to 0.21.5.
 - Clearer help text on every node's settings, inputs and outputs. Several
   texts were wrong, such as what each Knowledge Query mode searches.
 - Knowledge Re-embed names an icon that exists.
 - Knowledge Query's graph mode now returns the best hit, then the concepts it
   links to or is linked from. Before, it left out the hit and incoming links,
   and its results carried embedding vectors.
-- Knowledge Query's "Vector only" and "Keyword only" modes are now labelled
-  "Chunks (vector and keyword)" and "Concepts (same as Hybrid)", which is what
-  they run. Saved graphs keep working.
 - Knowledge Search can now rerank chunks with Cross-encoder. With Images it
   says what to change instead of failing inside the search.
 - Knowledge Ingest no longer counts a file as stored when it was not, such as

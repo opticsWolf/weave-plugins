@@ -33,8 +33,11 @@ original commits and are never moved.
 Craie, Embroider and
 Bobine keep `weave-plugin 1.2` manifests, which `weave-plugin 1.3` hosts load;
 Brocart's manifest opts into format `weave-plugin 1.3` for its `[[port_type]]`
-declaration. The workspace pins `weave-node` to Weave tag `v0.3.0` and
-`okfgraph` to OKFgraph tag `v0.21.3`.
+declaration. The workspace pins `weave-node` to Weave tag `v0.3.0`.
+
+These releases were built with OKFgraph 0.21.3. `main` has since moved to
+CodeRadar 0.20.5, embroider 0.17.2, bobine 0.13.2 and OKFgraph 0.21.5, all from
+crates.io, for the next releases.
 
 The version in the tag is the plugin set's version: keep it in step with the
 matching `weave-plugin.toml` `[plugin] version` and crate version before

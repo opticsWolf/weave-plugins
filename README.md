@@ -34,9 +34,9 @@ clients outside Weave.
 | Plugin | Directory | Package | Binary | Manifest id | Standalone mode | Extra dependencies |
 |---|---|---|---|---|---|---|
 | Craie | `plugins/craie/` | `craie` | `craie` | `opticswolf/craie` | `craie serve --root <repo>` | `coderadar` 0.20 (`default-features = false`, `watcher`) |
-| Embroider | `plugins/embroider/` | `embroider-plugin` | `embroider` | `opticswolf/embroider` | `embroider --listen <addr>` | `embroider` =0.17.1 (`runtime`) |
-| Bobine | `plugins/bobine/` | `bobine-plugin` | `bobine-plugin` | `opticswolf/bobine` | `bobine-plugin --listen <addr>` | `bobine` 0.13 |
-| Brocart | `plugins/brocart/` | `brocart-plugin` | `brocart` | `opticswolf/brocart` | `brocart --listen <addr>` | `okfgraph` 0.21.3 (`server`, `http-embed`; no `ort`) |
+| Embroider | `plugins/embroider/` | `embroider-plugin` | `embroider` | `opticswolf/embroider` | `embroider --listen <addr>` | `embroider` =0.17.2 (`runtime`) |
+| Bobine | `plugins/bobine/` | `bobine-plugin` | `bobine-plugin` | `opticswolf/bobine` | `bobine-plugin --listen <addr>` | `bobine` =0.13.2 |
+| Brocart | `plugins/brocart/` | `brocart-plugin` | `brocart` | `opticswolf/brocart` | `brocart --listen <addr>` | `okfgraph` =0.21.5 (`server`, `http-embed`; no `ort`) |
 
 The bobine binary is named `bobine-plugin` so it does not collide with the
 `bobine` conversion crate; the embroider package is `embroider-plugin`
@@ -105,8 +105,9 @@ release packaging stages the built binary there (see `RELEASING.md`).
 
 `weave-node` is pinned to Weave `v0.3.0` (which carries `weave-node 2.0`,
 `weave-declaration 2.0` stable and `weave-plugin 1.3` with `[[port_type]]` and
-the `dirpath_list` built-in). `okfgraph` is pinned to OKFgraph `v0.21.3`
-(optional-lane disablement and probe fixes). `ort` is allowed only under
+the `dirpath_list` built-in). `okfgraph` is pinned to 0.21.5 on
+crates.io. CodeRadar, OKFgraph and embroider pin each other's exact versions,
+so move all three together. `ort` is allowed only under
 `embroider` and `bobine`, which the `embroider-plugin` and `bobine-plugin`
 crates wrap (deny.toml, D11). `cargo tree -p brocart-plugin -e normal` shows
 no `ort`.

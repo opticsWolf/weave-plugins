@@ -506,9 +506,9 @@ dependencies = [
 
 [[package]]
 name = "bobine"
-version = "0.13.0"
+version = "0.13.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "52672d0ce6acf5a57bc4af2a9332ff954718f33a3647f391c40e567b9cc4ca9a"
+checksum = "655f7d084ba8a6fce2635b70e66e96f82a0519c650bea17ff7d09cac6ffcb3a3"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -603,7 +603,7 @@ version = "0.1.2"
 dependencies = [
  "axum",
  "libc",
- "okfgraph 0.21.3",
+ "okfgraph",
  "plugin-common",
  "serde",
  "serde_json",
@@ -825,9 +825,9 @@ dependencies = [
 
 [[package]]
 name = "coderadar"
-version = "0.20.3"
+version = "0.20.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "157b66a7a663c64f8966f95ba0e2108cfeac354042a4a42eec0dfbdbb21eac5f"
+checksum = "71a1133ea82c33b97031a1763d731617fa3f27579dae407551854e6bf0ba9db8"
 dependencies = [
  "core_indexer",
  "fancy-regex 0.14.0",
@@ -970,9 +970,9 @@ checksum = "7f8f80099a98041a3d1622845c271458a2d73e688351bf3cb999266764b81d48"
 
 [[package]]
 name = "core_indexer"
-version = "0.20.3"
+version = "0.20.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "eeaf183f49e3c0342170c20aeb8f6b8aef09be08101b121d54d208e9ee645cbb"
+checksum = "3513abcc23074f09bc2130f631e7e2ba2cfe6ecb7b66e4f71bd1f596e817456a"
 dependencies = [
  "blake3",
  "crossbeam-channel",
@@ -982,7 +982,7 @@ dependencies = [
  "ignore",
  "notify",
  "notify-debouncer-mini",
- "okfgraph 0.20.0",
+ "okfgraph",
  "parking_lot 0.12.5",
  "pest",
  "pest_derive",
@@ -1563,12 +1563,13 @@ checksum = "edd0f118536f44f5ccd48bcb8b111bdc3de888b58c74639dfb034a357d0f206d"
 
 [[package]]
 name = "embroider"
-version = "0.17.1"
+version = "0.17.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "18acd9b6291d10380f04c92ffc2be252989cdc7e83f1227149249b394c1e8e8f"
+checksum = "f5b08a7abe0b64514e1f3977a1d6ada4682877b273c2792e267213001b205d43"
 dependencies = [
  "anyhow",
  "hf-hub",
+ "libloading 0.9.1",
  "ndarray",
  "ort",
  "serde",
@@ -4210,25 +4211,6 @@ dependencies = [
 
 [[package]]
 name = "mordant"
-version = "0.12.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d9c32f10d0f7fefbbc27db0d54441eb7937aad599e6a9de860b0344707485e65"
-dependencies = [
- "bitflags 2.13.2",
- "emojis",
- "katex-rs",
- "memchr",
- "memmap2",
- "mermaid-rs-renderer",
- "phf 0.14.0",
- "phf_codegen",
- "serde_json",
- "syntect",
- "yaml-peg",
-]
-
-[[package]]
-name = "mordant"
 version = "0.13.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f1548404d2dd469fad0c1f54c85b8afb08f73a8899aac8bfb6ed853063a60e28"
@@ -4604,32 +4586,9 @@ dependencies = [
 
 [[package]]
 name = "okfgraph"
-version = "0.20.0"
+version = "0.21.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "59e1403b5bd12465b84c54c6eb8518024b996d098496f4a30755570cc043f5cc"
-dependencies = [
- "base64 0.22.1",
- "blake3",
- "embroider",
- "glob",
- "libloading 0.8.9",
- "mordant 0.12.0",
- "reqwest",
- "serde",
- "serde_json",
- "sha2 0.10.9",
- "thiserror",
- "time",
- "toml 0.9.12+spec-1.1.0",
- "tracing",
- "url",
- "uuid",
-]
-
-[[package]]
-name = "okfgraph"
-version = "0.21.3"
-source = "git+https://github.com/opticsWolf/OKFgraph?tag=v0.21.3#4097e63a2b8dd0be1989f6fec6570d7b9c2f8302"
+checksum = "479de25ac6d417e38f1d9e1da9cb680780da7bdd0894b706de587d7426b6e0d2"
 dependencies = [
  "axum",
  "base64 0.22.1",
@@ -4640,7 +4599,7 @@ dependencies = [
  "glob",
  "lbug",
  "libloading 0.8.9",
- "mordant 0.13.0",
+ "mordant",
  "pulldown-cmark",
  "reqwest",
  "self_cell",
