@@ -3,9 +3,9 @@
 Release notes for the weave-plugins set. Versions follow the per-plugin tags
 described in `RELEASING.md`.
 
-## Unreleased
+## 2026-12-29 — Craie 0.2.1, Embroider 0.2.2, Bobine 0.2.2 and Brocart 0.1.3
 
-### Craie
+### Craie 0.2.1 — `craie-v0.2.1`
 
 - Create Issue and Create Pull Request no longer wait forever when `gh` hangs.
   Each `gh` call stops after 60 seconds; set `timeout_secs` under `[github]` in
@@ -18,13 +18,13 @@ described in `RELEASING.md`.
 - Updated CodeRadar from 0.20.2 to 0.20.5. With language servers on, looking
   up definitions in an unchanged file no longer makes the server read it again.
 
-### Embroider
+### Embroider 0.2.2 — `embroider-v0.2.2`
 
 - `/health` says what is wrong with ONNX Runtime in `ort_problem`.
 - Updated the embroider engine from 0.17.1 to 0.17.2. Models and vectors are
   unchanged, so existing graphs need no re-embedding.
 
-### Bobine
+### Bobine 0.2.2 — `bobine-v0.2.2`
 
 - Conversions report problems that did not stop them: the node shows the
   warnings in its status, and `/v1/convert` returns `report` and `warnings`.
@@ -33,7 +33,7 @@ described in `RELEASING.md`.
   end of the document.
 - Updated the bobine engine from 0.13.0 to 0.13.2.
 
-### Brocart
+### Brocart 0.1.3 — `brocart-v0.1.3`
 
 - Knowledge Query's "Vector only" and "Keyword only" modes now do what they
   say. Vector only searches text chunks by meaning; Keyword only searches whole

@@ -232,7 +232,7 @@ fn service_handshakes_describes_and_publishes_discovery() {
     assert_eq!(hello["op"], "hello", "{hello}");
     assert_eq!(hello["revision"], "weave-node 2.0", "{hello}");
     assert_eq!(hello["crate"], "brocart-plugin", "{hello}");
-    assert_eq!(hello["version"], "0.1.2", "{hello}");
+    assert_eq!(hello["version"], env!("CARGO_PKG_VERSION"), "{hello}");
     assert_eq!(hello["pid"], service.child.id(), "{hello}");
     assert_eq!(hello["contracts"], json!({"okf-ops": "1"}), "{hello}");
 
@@ -281,7 +281,7 @@ fn service_handshakes_describes_and_publishes_discovery() {
     // answers; the loopback HTTP host answers `/health`.
     let record = service.discovery();
     assert_eq!(record["pid"], service.child.id());
-    assert_eq!(record["version"], "0.1.2");
+    assert_eq!(record["version"], env!("CARGO_PKG_VERSION"));
     let url = record["url"].as_str().expect("discovery url");
     assert!(url.starts_with("http://127.0.0.1:"), "{record}");
     let address = url.trim_start_matches("http://");

@@ -111,7 +111,7 @@ and then the temp directory), overridable with `WEAVE_PLUGINS_STATE_DIR`.
 {
   "url": "http://127.0.0.1:52341",
   "pid": 12345,
-  "version": "0.2.1",
+  "version": "0.2.2",
   "engine_version": "0.17.2",
   "ort_version": "1.28.0",
   "started_at": 1766300000

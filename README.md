@@ -52,27 +52,25 @@ and `--idle-exit` as `okf serve` runs them), configures each graph's text,
 image and rerank lanes through OKFgraph's typed `embed::http` API, and serves
 the `brocart.*` node kinds and RPC methods. The Brocart node kinds moved out
 of Silk under `brocart.*`; Silk keeps `okf_tools` and calls the plugin over
-RPC. Brocart's `weave-plugin.toml` is version `0.1.2`.
+RPC. Brocart's `weave-plugin.toml` is version `0.1.3`.
 
 ## Releases
 
-The M8 release pairing (2026-12-22) targets Weave 0.3.0 and `weave-plugin 1.3`
-with OKFgraph 0.21.3:
+The current releases (2026-12-29) target Weave 0.3.0 and `weave-plugin 1.3`
+with CodeRadar 0.20.5 and OKFgraph 0.21.5:
 
 | Plugin | Version | Tag |
 |---|---|---|
-| Craie | 0.2.0 | `craie-v0.2.0` |
-| Embroider | 0.2.1 | `embroider-v0.2.1` |
-| Bobine | 0.2.1 | `bobine-v0.2.1` |
-| Brocart | 0.1.0 | `brocart-v0.1.0` |
+| Craie | 0.2.1 | `craie-v0.2.1` |
+| Embroider | 0.2.2 | `embroider-v0.2.2` |
+| Bobine | 0.2.2 | `bobine-v0.2.2` |
+| Brocart | 0.1.3 | `brocart-v0.1.3` |
 
-Brocart 0.1.2 (`brocart-v0.1.2`) is a follow-up patch release that supersedes
-`brocart-v0.1.0` and `brocart-v0.1.1`, neither of which has release archives;
-both tags remain at their original commits. See `CHANGELOG.md` for release notes and `RELEASING.md` for
+`brocart-v0.1.0` and `brocart-v0.1.1` have no release archives; both tags
+remain at their original commits. See `CHANGELOG.md` for release notes and `RELEASING.md` for
 the tag scheme, archives and catalog entries.
 
-Craie 0.2.0 (`craie-v0.2.0`) follows `craie-v0.1.1`. Do not use
-`craie-v0.1.0`: Weave refuses to load it.
+Do not use `craie-v0.1.0`: Weave refuses to load it.
 
 ## Layout
 

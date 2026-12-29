@@ -14,7 +14,7 @@
 [![Website](https://img.shields.io/badge/website-Brocart-1292A8?labelColor=1A1330)](https://opticswolf.github.io/weave-plugins/brocart/)
 
 Brocart is the OKFgraph knowledge-graph plugin (D12, §10.8): package
-`brocart-plugin`, binary `brocart`, plugin set version `0.1.2`, RPC namespace
+`brocart-plugin`, binary `brocart`, plugin set version `0.1.3`, RPC namespace
 `brocart.*`.
 
 It owns one `okf serve`-equivalent OKFgraph server per open graph (database

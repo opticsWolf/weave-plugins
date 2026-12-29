@@ -13,17 +13,20 @@ green CI, plus per-platform archives whose SHA-256 digests feed Weave's
 | Bobine | `bobine-v0.1.0`, ... | `opticswolf/bobine` | `bobine-plugin` |
 | Brocart | `brocart-v0.1.0`, ... | `opticswolf/brocart` | `brocart` |
 
-## Current release pairing (M8, 2026-12-22)
+## Current release pairing (2026-12-29)
 
 | Component | Version | Tag |
 |---|---|---|
 | Weave | 0.3.0 | `v0.3.0` (Weave repository) |
-| OKFgraph | 0.21.3 | `v0.21.3` (OKFgraph repository) |
+| CodeRadar | 0.20.5 | crates.io |
+| OKFgraph | 0.21.5 | crates.io |
+| embroider (engine) | 0.17.2 | crates.io |
+| bobine (engine) | 0.13.2 | crates.io |
 | weave-plugin | 1.3 | — |
-| Craie | 0.2.0 | `craie-v0.2.0` (supersedes `craie-v0.1.0` and `craie-v0.1.1`) |
-| Embroider | 0.2.1 | `embroider-v0.2.1` (supersedes `embroider-v0.2.0`) |
-| Bobine | 0.2.1 | `bobine-v0.2.1` (supersedes `bobine-v0.2.0`) |
-| Brocart | 0.1.2 | `brocart-v0.1.2` (supersedes `brocart-v0.1.0` and `brocart-v0.1.1`) |
+| Craie | 0.2.1 | `craie-v0.2.1` (supersedes `craie-v0.2.0` and older) |
+| Embroider | 0.2.2 | `embroider-v0.2.2` (supersedes `embroider-v0.2.1` and older) |
+| Bobine | 0.2.2 | `bobine-v0.2.2` (supersedes `bobine-v0.2.1` and older) |
+| Brocart | 0.1.3 | `brocart-v0.1.3` (supersedes `brocart-v0.1.2` and older) |
 
 The four M8 plugin tags (`craie-v0.1.0`, `embroider-v0.2.0`, `bobine-v0.2.0`,
 `brocart-v0.1.0`) point at the same `main` commit. Brocart 0.1.2 is a
@@ -34,10 +37,6 @@ Craie, Embroider and
 Bobine keep `weave-plugin 1.2` manifests, which `weave-plugin 1.3` hosts load;
 Brocart's manifest opts into format `weave-plugin 1.3` for its `[[port_type]]`
 declaration. The workspace pins `weave-node` to Weave tag `v0.3.0`.
-
-These releases were built with OKFgraph 0.21.3. `main` has since moved to
-CodeRadar 0.20.5, embroider 0.17.2, bobine 0.13.2 and OKFgraph 0.21.5, all from
-crates.io, for the next releases.
 
 The version in the tag is the plugin set's version: keep it in step with the
 matching `weave-plugin.toml` `[plugin] version` and crate version before

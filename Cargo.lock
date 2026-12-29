@@ -537,7 +537,7 @@ dependencies = [
 
 [[package]]
 name = "bobine-plugin"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "axum",
  "bobine",
@@ -599,7 +599,7 @@ dependencies = [
 
 [[package]]
 name = "brocart-plugin"
-version = "0.1.2"
+version = "0.1.3"
 dependencies = [
  "axum",
  "libc",
@@ -1052,7 +1052,7 @@ dependencies = [
 
 [[package]]
 name = "craie"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "coderadar",
  "core_indexer",
@@ -1579,7 +1579,7 @@ dependencies = [
 
 [[package]]
 name = "embroider-plugin"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "axum",
  "base64 0.22.1",
@@ -5057,7 +5057,7 @@ dependencies = [
 
 [[package]]
 name = "plugin-common"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "axum",
  "dirs",
