@@ -72,6 +72,9 @@
       "mode": "folder"
     },
     {
+      "kind": "separator"
+    },
+    {
       "kind": "int",
       "name": "min_lines",
       "label": "Min lines",

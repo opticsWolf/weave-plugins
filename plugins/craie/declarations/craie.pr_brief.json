@@ -87,6 +87,9 @@
       "mode": "folder"
     },
     {
+      "kind": "separator"
+    },
+    {
       "kind": "text",
       "name": "base",
       "label": "Base",

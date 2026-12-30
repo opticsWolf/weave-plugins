@@ -126,6 +126,9 @@
       "mode": "folder"
     },
     {
+      "kind": "separator"
+    },
+    {
       "kind": "text",
       "name": "title",
       "label": "Title",
@@ -143,6 +146,9 @@
       "datatype": "string",
       "default": "",
       "multiline": true
+    },
+    {
+      "kind": "separator"
     },
     {
       "kind": "text",
@@ -163,6 +169,9 @@
       "default": ""
     },
     {
+      "kind": "separator"
+    },
+    {
       "kind": "text",
       "name": "labels",
       "label": "Labels",
@@ -179,6 +188,9 @@
       "role": "INTERNAL",
       "datatype": "string",
       "default": ""
+    },
+    {
+      "kind": "separator"
     },
     {
       "kind": "bool",

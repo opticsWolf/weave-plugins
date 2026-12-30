@@ -73,6 +73,9 @@
       "mode": "folder"
     },
     {
+      "kind": "separator"
+    },
+    {
       "kind": "int",
       "name": "min_fanout",
       "label": "Min fan-out",

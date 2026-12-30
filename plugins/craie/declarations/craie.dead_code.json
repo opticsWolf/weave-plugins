@@ -71,6 +71,9 @@
       "mode": "folder"
     },
     {
+      "kind": "separator"
+    },
+    {
       "kind": "float",
       "name": "min_confidence",
       "label": "Min confidence",

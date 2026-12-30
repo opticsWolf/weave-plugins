@@ -895,6 +895,9 @@ mod tests {
             }
             let outputs = decl["ports"]["outputs"].as_array().expect("outputs");
             for control in decl["controls"].as_array().into_iter().flatten() {
+                if matches!(control["kind"].as_str(), Some("separator" | "heading")) {
+                    continue;
+                }
                 assert!(
                     outputs.iter().all(|port| port["name"] != control["name"]),
                     "{kind}: control {} shares its name with an output (WL111)",

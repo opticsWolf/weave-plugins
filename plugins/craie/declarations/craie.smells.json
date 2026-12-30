@@ -72,6 +72,9 @@
       "mode": "folder"
     },
     {
+      "kind": "separator"
+    },
+    {
       "kind": "choice",
       "name": "strictness",
       "label": "Strictness",

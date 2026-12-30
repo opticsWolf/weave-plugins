@@ -120,6 +120,9 @@
       "mode": "folder"
     },
     {
+      "kind": "separator"
+    },
+    {
       "kind": "choice",
       "name": "source",
       "label": "About",
@@ -178,6 +181,9 @@
       "multiline": true
     },
     {
+      "kind": "separator"
+    },
+    {
       "kind": "text",
       "name": "base",
       "label": "Base",
@@ -203,6 +209,9 @@
       "role": "INTERNAL",
       "datatype": "bool",
       "default": false
+    },
+    {
+      "kind": "separator"
     },
     {
       "kind": "int",

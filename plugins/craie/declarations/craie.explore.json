@@ -73,6 +73,9 @@
       "mode": "folder"
     },
     {
+      "kind": "separator"
+    },
+    {
       "kind": "text",
       "name": "query",
       "label": "Query",
@@ -89,6 +92,9 @@
       "role": "INTERNAL",
       "datatype": "string",
       "default": ""
+    },
+    {
+      "kind": "separator"
     },
     {
       "kind": "choice",

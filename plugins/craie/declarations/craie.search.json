@@ -82,6 +82,9 @@
       "mode": "folder"
     },
     {
+      "kind": "separator"
+    },
+    {
       "kind": "text",
       "name": "query",
       "label": "Query",
@@ -115,6 +118,9 @@
           "doc": "Keyword and meaning rankings combined. Needs a running embroider host."
         }
       ]
+    },
+    {
+      "kind": "separator"
     },
     {
       "kind": "text",
