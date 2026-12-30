@@ -89,6 +89,7 @@
         {"value": "images", "label": "Images", "doc": "Stored images, matched by meaning only."}
       ]
     },
+    {"kind": "separator"},
     {
       "kind": "choice",
       "name": "retrieval",

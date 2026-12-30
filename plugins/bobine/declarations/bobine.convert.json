@@ -143,6 +143,7 @@
       "default": "{}",
       "multiline": true
     },
+    {"kind": "separator"},
     {
       "kind": "display",
       "name": "preview",

@@ -116,7 +116,7 @@ mod tests {
         let target_idx = controls.iter().position(|c| c["name"] == "target").expect("target control");
         let retrieval_idx =
             controls.iter().position(|c| c["name"] == "retrieval").expect("retrieval control");
-        assert_eq!(retrieval_idx, target_idx + 1, "retrieval follows target");
+        assert_eq!(retrieval_idx, target_idx + 2, "retrieval follows target and the separator");
         let retrieval = &controls[retrieval_idx];
         assert_eq!(retrieval["default"], "hybrid");
         let retrieval_options: Vec<&str> = retrieval["options"]
@@ -179,6 +179,9 @@ mod tests {
                 }
             }
             for control in decl["controls"].as_array().into_iter().flatten() {
+                if matches!(control["kind"].as_str(), Some("separator" | "heading")) {
+                    continue;
+                }
                 assert!(text(&control["description"]), "{kind}: control {control}");
                 for option in control["options"].as_array().into_iter().flatten() {
                     assert!(text(&option["doc"]), "{kind}: option {option}");
