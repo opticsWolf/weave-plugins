@@ -3,6 +3,14 @@
 Release notes for the weave-plugins set. Versions follow the per-plugin tags
 described in `RELEASING.md`.
 
+## Unreleased
+
+### Craie, Bobine and Brocart
+
+- Nodes with more than three settings are grouped with separator lines, in the
+  node and in its panels: 11 Craie nodes, Convert Document in Bobine, and
+  Knowledge Graph and Knowledge Search in Brocart. Saved graphs open as before.
+
 ## 2026-12-29 — Craie 0.2.1, Embroider 0.2.2, Bobine 0.2.2 and Brocart 0.1.3
 
 ### Craie 0.2.1 — `craie-v0.2.1`
