@@ -110,6 +110,7 @@
       "mode": "folder",
       "history": 10
     },
+    {"kind": "separator"},
     {
       "kind": "choice",
       "name": "embedding_dim",

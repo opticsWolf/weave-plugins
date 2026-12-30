@@ -342,6 +342,9 @@ mod tests {
         assert_eq!(by_name("preview")["format"], "markdown");
         assert_eq!(by_name("progress")["kind"], "progress");
         for control in controls {
+            if matches!(control["kind"].as_str(), Some("separator" | "heading")) {
+                continue;
+            }
             assert!(!control["description"].as_str().unwrap_or_default().is_empty(), "{control}");
             assert_ne!(control.get("persisted"), Some(&json!(true)), "{control}");
         }
@@ -410,6 +413,9 @@ mod tests {
                 }
             }
             for control in decl["controls"].as_array().into_iter().flatten() {
+                if matches!(control["kind"].as_str(), Some("separator" | "heading")) {
+                    continue;
+                }
                 assert!(text(&control["description"]), "{kind}: control {control}");
                 for option in control["options"].as_array().into_iter().flatten() {
                     assert!(text(&option["doc"]), "{kind}: option {option}");
