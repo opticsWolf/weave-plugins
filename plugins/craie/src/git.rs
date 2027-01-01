@@ -18,7 +18,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
-use coderadar::api::{GitBranchCreateParams, GitBranchDeleteParams, GitSwitchParams, Project};
+use coderadar::api::{GitBranchCreateParams, GitSwitchParams, Project};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value as Json};
 
@@ -81,8 +81,8 @@ impl Default for CommitParams {
 /// branch operations.
 ///
 /// A switch takes local changes along and is refused when it would overwrite
-/// one. CodeRadar switches only to a branch that exists, so a refused switch
-/// takes the new branch back: nothing has changed then.
+/// one. CodeRadar checks everything before it writes, so nothing has changed
+/// after a refusal.
 pub fn branch_create(
     project: &Project,
     params: BranchCreateParams,
@@ -92,54 +92,45 @@ pub fn branch_create(
     if cancelled() {
         return Err("Cancelled: the call was cancelled".to_string());
     }
-    // CodeRadar takes such a name; Git reads it as an option everywhere after.
-    if name.starts_with('-') {
-        return Err(format!("InvalidRequest: invalid branch name {name:?}: it cannot start with '-'"));
-    }
     let start_point = start_point.map(|text| text.trim().to_string()).filter(|text| !text.is_empty());
-    let create = |dry_run| {
+    let (result, commit) = if switch {
+        let params = GitSwitchParams {
+            branch: name.clone(),
+            keep_dirty: true,
+            create: true,
+            start_point: start_point.clone(),
+            dry_run,
+        };
+        (project.git_switch(params), "commit")
+    } else {
         let params = GitBranchCreateParams {
             name: name.clone(),
             start_point: start_point.clone(),
             force: false,
             dry_run,
         };
-        project.git_branch_create(params).map_err(|error| {
-            if error.starts_with("InvalidRequest:") && error.ends_with("already exists") {
-                format!("BranchExists: branch {name:?} already exists; choose another name or switch to it")
-            } else {
-                error
-            }
-        })
+        (project.git_branch_create(params), "target")
     };
-    let plan = create(true)?;
-    if !dry_run {
-        if switch {
-            let root = project.root();
-            check_operation_in_progress(&Git::new(&root, cancelled), &root)?;
+    let done = result.map_err(|error| {
+        if error.starts_with("InvalidRequest:") && error.ends_with("already exists") {
+            return format!(
+                "BranchExists: branch {name:?} already exists; choose another name or switch to it"
+            );
         }
-        create(false)?;
-        if switch {
-            let to = GitSwitchParams { branch: name.clone(), keep_dirty: true, dry_run: false };
-            if let Err(error) = project.git_switch(to) {
-                let undo = GitBranchDeleteParams { name: name.clone(), force: true, dry_run: false };
-                let left = match project.git_branch_delete(undo) {
-                    Ok(_) => String::new(),
-                    Err(undo) => format!("; the branch was created and could not be removed: {undo}"),
-                };
-                return Err(match error.strip_prefix("DirtyWorktree:") {
-                    Some(paths) => {
-                        let paths = paths.rsplit(": ").next().unwrap_or(paths).trim();
-                        format!("SwitchRefused: local changes would be overwritten: {paths}{left}")
-                    }
-                    None => format!("{error}{left}"),
-                });
+        if error.starts_with("GitWriteDisabled:") {
+            return git_write_disabled("branch create");
+        }
+        match error.strip_prefix("DirtyWorktree:") {
+            Some(paths) => {
+                let paths = paths.rsplit(": ").next().unwrap_or(paths).trim();
+                format!("SwitchRefused: local changes would be overwritten: {paths}")
             }
+            None => error,
         }
-    }
+    })?;
     Ok(json!({
         "branch": name,
-        "commit": plan.0["target"],
+        "commit": done.0[commit],
         "start_point": start_point,
         "switch": switch,
         "switched": switch && !dry_run,
@@ -179,7 +170,8 @@ pub fn commit(root: &Path, params: CommitParams, cancelled: &dyn Fn() -> bool) -
         }
     };
     // Read the project's own setting the way CodeRadar reads it for a branch,
-    // including an overlay config and a config that cannot be read. Applying
+    // including an overlay config, a linked worktree that uses the main
+    // checkout's file, and a config that cannot be read. Applying
     // is refused before anything is written or a hook can run; a dry run
     // still plans.
     let (config, _) = crate::embed::effective_config(root)?;

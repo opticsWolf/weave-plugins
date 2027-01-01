@@ -5,7 +5,15 @@ described in `RELEASING.md`.
 
 ## Unreleased
 
-### Craie
+### Bobine and Brocart
+
+- Nodes with more than three settings are grouped with separator lines, in the
+  node and in its panels: Document Converter in Bobine, and Knowledge Graph
+  and Knowledge Search in Brocart. Saved graphs open as before.
+
+## 2027-01-02 — Craie 0.3.0
+
+### Craie 0.3.0 — `craie-v0.3.0`
 
 - New Create Branch and Commit nodes and `craie.branch_create` and `craie.commit`
   RPC methods. Both start with a dry run and change nothing until told to
@@ -17,12 +25,12 @@ described in `RELEASING.md`.
   only those paths, keeps other staged changes staged, runs Git hooks, and uses
   the configured Git author. Commit waits up to 10 minutes for hooks and
   refuses during a merge, rebase, cherry-pick or revert. Nothing is pushed.
-
-### Craie, Bobine and Brocart
-
+- A Git worktree without its own `.coderadar.toml` uses the one of the main
+  checkout.
+- CodeRadar 0.20.6: switching to a new branch no longer writes unchanged files
+  again, so nothing is rebuilt.
 - Nodes with more than three settings are grouped with separator lines, in the
-  node and in its panels: 11 Craie nodes, Document Converter in Bobine, and
-  Knowledge Graph and Knowledge Search in Brocart. Saved graphs open as before.
+  node and in its panels: 11 nodes. Saved graphs open as before.
 
 ## 2026-12-29 — Craie 0.2.1, Embroider 0.2.2, Bobine 0.2.2 and Brocart 0.1.3
 

@@ -75,15 +75,52 @@ fn remember_overlay(root: &Path, endpoint: Option<&str>) {
     };
 }
 
+/// The name of a project's settings file.
+const CONFIG_NAME: &str = ".coderadar.toml";
+
+/// The settings file that decides for *root*: its own `.coderadar.toml`, or,
+/// in a linked Git worktree without one, the file at the same place in the
+/// main checkout. The file is often not in Git, and a new worktree would
+/// otherwise start without the project's settings.
+pub fn config_file_of(root: &Path) -> PathBuf {
+    let own = root.join(CONFIG_NAME);
+    if own.exists() {
+        return own;
+    }
+    main_checkout_of(root).map(|main| main.join(CONFIG_NAME)).filter(|file| file.is_file()).unwrap_or(own)
+}
+
+/// The folder of the main checkout that matches *root*, when *root* lies in a
+/// linked worktree. Git's own links are read in both directions, so a stray
+/// `.git` file cannot borrow another repository's settings.
+fn main_checkout_of(root: &Path) -> Option<PathBuf> {
+    let root = std::fs::canonicalize(root).ok()?;
+    let top = root.ancestors().find(|folder| folder.join(".git").exists())?;
+    let link = top.join(".git");
+    let text = std::fs::read_to_string(&link).ok()?;
+    let git_dir = std::fs::canonicalize(top.join(text.strip_prefix("gitdir:")?.trim())).ok()?;
+    let common = std::fs::read_to_string(git_dir.join("commondir")).ok()?;
+    let common = std::fs::canonicalize(git_dir.join(common.trim())).ok()?;
+    let back = std::fs::read_to_string(git_dir.join("gitdir")).ok()?;
+    let back = std::fs::canonicalize(git_dir.join(back.trim())).ok()?;
+    if git_dir.parent() != Some(common.join("worktrees").as_path())
+        || back != std::fs::canonicalize(&link).ok()?
+        || common.file_name()? != ".git"
+    {
+        return None;
+    }
+    Some(common.parent()?.join(root.strip_prefix(top).ok()?))
+}
+
 /// The configuration *root*'s project runs with, read now, and its cache
-/// fingerprint: `.coderadar.toml` plus the endpoint its overlay added. The
+/// fingerprint: [`config_file_of`] plus the endpoint its overlay added. The
 /// fingerprint has to match the open project's, or the two would keep
 /// replacing each other's `.coderadar/cache/graph.bin`.
 ///
 /// A config that does not parse is an error here, not CodeRadar's defaults:
 /// a policy check must not pass because its rules could not be read.
 pub fn effective_config(root: &Path) -> Result<(Arc<GraphConfig>, [u8; 32]), String> {
-    let loaded = core_indexer::config_activation::load_root_config(root)?;
+    let loaded = core_indexer::config_activation::load_file_config(&config_file_of(root))?;
     if let Some(error) = loaded.error {
         return Err(format!("InvalidRequest: {error}"));
     }
@@ -103,22 +140,27 @@ pub fn effective_config(root: &Path) -> Result<(Arc<GraphConfig>, [u8; 32]), Str
 
 /// Open *root*, with the embroider lane when a host is running.
 pub fn open_project(root: &Path) -> Result<Opened, String> {
-    let (config, endpoint) = match embroider_url() {
-        Some(base) => match overlay_config(root, &endpoint_for(&base))? {
-            Some((file, endpoint)) => {
-                (ProjectConfig { config_file: Some(file), ..ProjectConfig::default() }, Some(endpoint))
-            }
-            None => (ProjectConfig::default(), configured_endpoint(root)),
-        },
-        None => (ProjectConfig::default(), configured_endpoint(root)),
+    let overlay = match embroider_url() {
+        Some(base) => overlay_config(root, &endpoint_for(&base))?,
+        None => None,
     };
-    remember_overlay(root, config.config_file.as_ref().and(endpoint.as_deref()));
+    remember_overlay(root, overlay.as_ref().map(|(_, endpoint)| endpoint.as_str()));
+    let (config_file, endpoint) = match overlay {
+        Some((file, endpoint)) => (Some(file), Some(endpoint)),
+        None => {
+            // CodeRadar finds the root's own file itself.
+            let file = config_file_of(root);
+            let borrowed = file != root.join(CONFIG_NAME);
+            (borrowed.then_some(file), configured_endpoint(root))
+        }
+    };
+    let config = ProjectConfig { config_file, ..ProjectConfig::default() };
     let project = Project::open(root, config)?;
     Ok(Opened { project, embedding_endpoint: endpoint })
 }
 
 fn read_root_config(root: &Path) -> Result<toml::Table, String> {
-    let path = root.join(".coderadar.toml");
+    let path = config_file_of(root);
     match std::fs::read_to_string(&path) {
         Ok(text) => {
             text.parse::<toml::Table>().map_err(|err| format!("InvalidRequest: {}: {err}", path.display()))
@@ -174,8 +216,8 @@ pub fn overlay_config_in(
     core_indexer::engine::root_key(root).hash(&mut hasher);
     let file = dir.join(format!("{:016x}.toml", hasher.finish()));
     let header = format!(
-        "# Written by craie: {}/.coderadar.toml with embroider's HTTP embedding lane.\n",
-        root.display()
+        "# Written by craie: {} with embroider's HTTP embedding lane.\n",
+        config_file_of(root).display()
     );
     write_atomic(&file, format!("{header}{text}").as_bytes())?;
     Ok(Some((file, endpoint.to_string())))

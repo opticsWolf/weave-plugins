@@ -13,17 +13,17 @@ green CI, plus per-platform archives whose SHA-256 digests feed Weave's
 | Bobine | `bobine-v0.1.0`, ... | `opticswolf/bobine` | `bobine-plugin` |
 | Brocart | `brocart-v0.1.0`, ... | `opticswolf/brocart` | `brocart` |
 
-## Current release pairing (2026-12-29)
+## Current release pairing (2027-01-02)
 
 | Component | Version | Tag |
 |---|---|---|
 | Weave | 0.3.0 | `v0.3.0` (Weave repository) |
-| CodeRadar | 0.20.5 | crates.io |
+| CodeRadar | 0.20.6 | crates.io |
 | OKFgraph | 0.21.5 | crates.io |
 | embroider (engine) | 0.17.2 | crates.io |
 | bobine (engine) | 0.13.2 | crates.io |
 | weave-plugin | 1.3 | — |
-| Craie | 0.2.1 | `craie-v0.2.1` (supersedes `craie-v0.2.0` and older) |
+| Craie | 0.3.0 | `craie-v0.3.0` (supersedes `craie-v0.2.1` and older) |
 | Embroider | 0.2.2 | `embroider-v0.2.2` (supersedes `embroider-v0.2.1` and older) |
 | Bobine | 0.2.2 | `bobine-v0.2.2` (supersedes `bobine-v0.2.1` and older) |
 | Brocart | 0.1.3 | `brocart-v0.1.3` (supersedes `brocart-v0.1.2` and older) |

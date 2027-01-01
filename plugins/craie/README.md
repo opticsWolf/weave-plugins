@@ -176,6 +176,9 @@ it:
 allow_write = true
 ```
 
+A Git worktree without its own `.coderadar.toml` uses the one of the main
+checkout, so allowing it once covers the worktrees agents work in.
+
 Without that setting, applying is refused with `GitWriteDisabled` before
 anything changes or a hook runs; a dry run still works.
 
@@ -229,7 +232,8 @@ with every parameter, is
 In a Git repository Craie saves its index as `.coderadar/cache/graph.bin`. It
 is safe to delete, as it is rebuilt from the code; add `.coderadar/` to your
 `.gitignore`. For folders outside Git the index stays in memory. An optional
-`.coderadar.toml` in the repository's root holds CodeRadar's settings.
+`.coderadar.toml` in the repository's root holds CodeRadar's settings. A Git
+worktree without its own uses the one of the main checkout.
 
 If that file enables `[okfgraph]` and an `okf serve` is running for the code
 database, Craie holds a lease on it while the project is loaded.

@@ -308,7 +308,6 @@ fn branch_create_keeps_what_is_staged() {
 
 /// A new branch on the same commit changes no file, so nothing is rebuilt.
 #[test]
-#[ignore = "CodeRadar 0.20.5 writes every file again on a switch; see its plan-git-commit-hooks.md"]
 fn branch_create_leaves_unchanged_files_alone() {
     let Some(fixture) = configured() else { return };
     let root = fixture.root();
@@ -796,6 +795,52 @@ fn commit_in_a_linked_worktree_follows_its_own_setting() {
     assert_eq!(head_commit(&linked_root), linked_head);
     assert_eq!(index_bytes(&linked_root), index_before);
     assert_eq!(status(&linked_root), status_before);
+}
+
+/// The settings file is often not in Git, so a new worktree has none: the main
+/// checkout's decides then, for branches and for commits.
+#[test]
+fn a_linked_worktree_without_its_own_settings_uses_the_main_ones() {
+    let Some(fixture) = git_fixture() else { return };
+    let main = fixture.root();
+    git(&main, &["config", "user.name", "Craie Test"]);
+    git(&main, &["config", "user.email", "craie@example.invalid"]);
+    let away = tempfile::tempdir().unwrap();
+    let linked = away.path().join("linked");
+    git(&main, &["worktree", "add", "-q", "-b", "agent", &linked.to_string_lossy()]);
+    let linked = core_indexer::engine::canonical_root(&linked);
+    write_file(&linked.join("pkg/core.py"), "def linked():\n    return 1\n");
+    let commit_it =
+        |text: &str| commit(&linked, commit_params(text, Some(&["pkg/core.py"]), false, false), &|| false);
+    let branch_it = |name: &str| {
+        let opened = craie::embed::open_project(&linked).unwrap();
+        branch_create(&opened.project, branch_params(name, None, true, false), &|| false)
+    };
+
+    // No settings anywhere.
+    assert_eq!(error_kind(&commit_it("No").unwrap_err()), "GitWriteDisabled");
+    assert_eq!(error_kind(&branch_it("no").unwrap_err()), "GitWriteDisabled");
+
+    // Only the main checkout has them, and it does not have them in Git.
+    write_file(&main.join(".coderadar.toml"), "[git]\nallow_write = true\n");
+    let main_head = head_commit(&main);
+    branch_it("agent-two").unwrap();
+    commit_it("Yes").unwrap();
+    assert_eq!(current_branch(&linked), "agent-two");
+    assert_eq!(head_commit(&main), main_head);
+    assert!(!linked.join(".coderadar.toml").exists());
+
+    // Its own file decides once there is one.
+    write_file(&linked.join(".coderadar.toml"), "[git]\nallow_write = false\n");
+    write_file(&linked.join("pkg/core.py"), "def linked():\n    return 2\n");
+    assert_eq!(error_kind(&commit_it("No").unwrap_err()), "GitWriteDisabled");
+    assert_eq!(error_kind(&branch_it("no").unwrap_err()), "GitWriteDisabled");
+
+    // Another repository that points at the worktree's Git folder borrows nothing.
+    let stray = away.path().join("stray");
+    std::fs::create_dir(&stray).unwrap();
+    std::fs::copy(linked.join(".git"), stray.join(".git")).unwrap();
+    assert_eq!(craie::embed::config_file_of(&stray), stray.join(".coderadar.toml"));
 }
 
 #[test]

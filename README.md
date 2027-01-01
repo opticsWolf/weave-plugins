@@ -57,11 +57,11 @@ RPC. Brocart's `weave-plugin.toml` is version `0.1.3`.
 ## Releases
 
 The current releases (2026-12-29) target Weave 0.3.0 and `weave-plugin 1.3`
-with CodeRadar 0.20.5 and OKFgraph 0.21.5:
+with CodeRadar 0.20.6 and OKFgraph 0.21.5:
 
 | Plugin | Version | Tag |
 |---|---|---|
-| Craie | 0.2.1 | `craie-v0.2.1` |
+| Craie | 0.3.0 | `craie-v0.3.0` |
 | Embroider | 0.2.2 | `embroider-v0.2.2` |
 | Bobine | 0.2.2 | `bobine-v0.2.2` |
 | Brocart | 0.1.3 | `brocart-v0.1.3` |
