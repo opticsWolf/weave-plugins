@@ -178,14 +178,15 @@ Commit takes `message` and either `paths` (files or folders, including new and
 deleted files) or `all: true`; giving neither, or both, is an error. Paths must
 be inside the project root, and ignored files are not added. Only the selected
 paths are committed: other changes already staged for other files stay staged.
-A detached HEAD, a merge or rebase in progress, and nothing to commit are clear
-errors. Git hooks run and a hook's refusal is returned with its output; the
-staged state is left as it was. The commit uses the author configured in Git,
-and says so when there is none. It returns the new commit id, branch, message
-and files.
+A detached HEAD, a merge, rebase, cherry-pick or revert in progress, and
+nothing to commit are clear errors. Git hooks run and a hook's refusal is
+returned with its output; the staged state is left as it was. The commit uses
+the author configured in Git, and says so when there is none. It returns the
+new commit id, branch, message and files.
 
-Every Git command runs without reading input, is stopped after 60 seconds, and
-is cancelled when the call or node is cancelled.
+Every Git command runs without reading input and is cancelled when the call or
+node is cancelled. Commands stop after 60 seconds; Commit waits up to 10
+minutes so hooks can build or test.
 
 ## RPC methods
 

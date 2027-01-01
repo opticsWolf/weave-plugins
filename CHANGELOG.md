@@ -12,8 +12,9 @@ described in `RELEASING.md`.
   apply. Create Branch checks names with Git's rules, refuses an existing
   branch, and never discards changes when switching. Commit takes explicit
   files or folders, or `all: true`, commits only those paths, keeps other staged
-  changes staged, runs Git hooks, and uses the configured Git author. Nothing
-  is pushed.
+  changes staged, runs Git hooks, and uses the configured Git author. Commit
+  waits up to 10 minutes for hooks and refuses during a merge, rebase,
+  cherry-pick or revert. Nothing is pushed.
 
 ### Craie, Bobine and Brocart
 

@@ -25,9 +25,11 @@ use serde_json::{json, Value as Json};
 const POLL: Duration = Duration::from_millis(50);
 /// How long to wait for the rest of the output once Git has ended.
 const DRAIN: Duration = Duration::from_secs(5);
-/// Every Git command is stopped after this long, like a GitHub CLI call.
+/// Most Git commands are stopped after this long, like a GitHub CLI call.
 const GIT_TIMEOUT: Duration = Duration::from_secs(60);
-/// The most output kept from one Git command, including a refusing hook.
+/// `git commit` may run hooks that build or test, so it gets longer.
+const COMMIT_TIMEOUT: Duration = Duration::from_secs(10 * 60);
+/// The most output kept from a command message, including a refusing hook.
 const OUTPUT_LIMIT: usize = 8192;
 /// How many paths go into one `git reset` call.
 const RESET_CHUNK: usize = 200;
@@ -221,12 +223,14 @@ pub fn commit(root: &Path, params: CommitParams, cancelled: &dyn Fn() -> bool) -
         message_file.path.as_os_str().to_os_string(),
         OsString::from("--cleanup=whitespace"),
     ];
-    let out = git.run("commit", &commit_args, &index_env)?;
+    let out = git.run_commit("commit", &commit_args, &index_env)?;
     if !out.success {
         return Err(format!("CommitRejected: the commit was not made: {}", out.detail()));
     }
     let new_oid = head_commit(&git)?
         .ok_or_else(|| "GitError: the commit finished but HEAD has no commit".to_string())?;
+    // The staged list was read completely before committing, so falling back
+    // to it when the post-commit list cannot be read is safe.
     let committed_files = match committed_files(&git) {
         Ok(files) if !files.is_empty() => files,
         _ => files,
@@ -342,7 +346,7 @@ fn validate_branch_name(git: &Git, name: &str) -> Result<(), String> {
         ));
     }
     let args = os_args(&["check-ref-format", "--branch", name]);
-    let out = git.run("check-ref-format", &args, &[])?;
+    let out = git.run_full("check-ref-format", &args, &[])?;
     if !out.success {
         return Err(format!("InvalidRequest: invalid branch name {name:?}: {}", out.detail()));
     }
@@ -366,7 +370,7 @@ fn resolve_start_point(git: &Git, start_point: Option<&str>) -> Result<String, S
         }
         let spec = format!("{point}^{{commit}}");
         let args = os_args(&["rev-parse", "--verify", "--end-of-options", &spec]);
-        let out = git.run("rev-parse", &args, &[])?;
+        let out = git.run_full("rev-parse", &args, &[])?;
         if !out.success {
             return Err(format!("InvalidRequest: start point {point:?} is not a commit: {}", out.detail()));
         }
@@ -377,7 +381,7 @@ fn resolve_start_point(git: &Git, start_point: Option<&str>) -> Result<String, S
         return Ok(oid);
     }
     let args = os_args(&["rev-parse", "--verify", "--quiet", "HEAD^{commit}"]);
-    let out = git.run("rev-parse", &args, &[])?;
+    let out = git.run_full("rev-parse", &args, &[])?;
     if !out.success {
         return Err(
             "InvalidRequest: cannot create a branch before the first commit (HEAD has no commit)".to_string()
@@ -392,7 +396,7 @@ fn resolve_start_point(git: &Git, start_point: Option<&str>) -> Result<String, S
 
 fn head_commit(git: &Git) -> Result<Option<String>, String> {
     let args = os_args(&["rev-parse", "--verify", "--quiet", "HEAD^{commit}"]);
-    let out = git.run("rev-parse", &args, &[])?;
+    let out = git.run_full("rev-parse", &args, &[])?;
     if !out.success {
         return Ok(None);
     }
@@ -402,7 +406,7 @@ fn head_commit(git: &Git) -> Result<Option<String>, String> {
 
 fn current_branch(git: &Git) -> Result<Option<String>, String> {
     let args = os_args(&["symbolic-ref", "--quiet", "--short", "HEAD"]);
-    let out = git.run("symbolic-ref", &args, &[])?;
+    let out = git.run_full("symbolic-ref", &args, &[])?;
     if !out.success {
         return Ok(None);
     }
@@ -411,7 +415,7 @@ fn current_branch(git: &Git) -> Result<Option<String>, String> {
 
 fn git_path(git: &Git, root: &Path, name: &str) -> Result<PathBuf, String> {
     let args = os_args(&["rev-parse", "--git-path", name]);
-    let out = git.run("rev-parse", &args, &[])?;
+    let out = git.run_full("rev-parse", &args, &[])?;
     if !out.success {
         return Err(format!("GitError: cannot find the Git directory: {}", out.detail()));
     }
@@ -420,10 +424,14 @@ fn git_path(git: &Git, root: &Path, name: &str) -> Result<PathBuf, String> {
 }
 
 fn check_operation_in_progress(git: &Git, root: &Path) -> Result<(), String> {
-    if git_path(git, root, "MERGE_HEAD")?.exists() {
-        return Err(
-            "MergeInProgress: a merge is in progress; finish or abort it before committing".to_string()
-        );
+    for (path, kind, name) in [
+        ("MERGE_HEAD", "MergeInProgress", "merge"),
+        ("CHERRY_PICK_HEAD", "CherryPickInProgress", "cherry-pick"),
+        ("REVERT_HEAD", "RevertInProgress", "revert"),
+    ] {
+        if git_path(git, root, path)?.exists() {
+            return Err(format!("{kind}: a {name} is in progress; finish or abort it before committing"));
+        }
     }
     for name in ["rebase-merge", "rebase-apply"] {
         if git_path(git, root, name)?.exists() {
@@ -461,15 +469,18 @@ fn staged_files(
     let out = match head {
         Some(oid) => {
             let args = os_args(&["diff", "--cached", "--name-only", "--no-renames", "--relative", "-z", oid]);
-            git.run("diff", &args, index_env)?
+            git.run_full("diff", &args, index_env)?
         }
         None => {
             let args = os_args(&["ls-files", "--cached", "-z"]);
-            git.run("ls-files", &args, index_env)?
+            git.run_full("ls-files", &args, index_env)?
         }
     };
     if !out.success {
         return Err(format!("GitError: cannot list the staged files: {}", out.detail()));
+    }
+    if out.stdout_truncated {
+        return Err("GitError: the staged file list was not read completely".to_string());
     }
     Ok(parse_z(&out.stdout))
 }
@@ -486,9 +497,12 @@ fn committed_files(git: &Git) -> Result<Vec<String>, String> {
         "-z",
         "HEAD",
     ]);
-    let out = git.run("diff-tree", &args, &[])?;
+    let out = git.run_full("diff-tree", &args, &[])?;
     if !out.success {
         return Err(format!("GitError: cannot list the committed files: {}", out.detail()));
+    }
+    if out.stdout_truncated {
+        return Err("GitError: the committed file list was not read completely".to_string());
     }
     Ok(parse_z(&out.stdout))
 }
@@ -557,6 +571,7 @@ impl Stop {
 struct Output {
     success: bool,
     stdout: String,
+    stdout_truncated: bool,
     stderr: String,
 }
 
@@ -586,16 +601,24 @@ struct Capped {
 }
 
 impl Capped {
-    fn push(&mut self, chunk: &[u8]) {
-        if chunk.len() >= OUTPUT_LIMIT {
-            self.truncated = self.truncated || !self.bytes.is_empty() || chunk.len() > OUTPUT_LIMIT;
+    fn empty() -> Capped {
+        Capped { bytes: Vec::new(), truncated: false }
+    }
+
+    fn push(&mut self, chunk: &[u8], limit: Option<usize>) {
+        let Some(limit) = limit else {
+            self.bytes.extend_from_slice(chunk);
+            return;
+        };
+        if chunk.len() >= limit {
+            self.truncated = self.truncated || !self.bytes.is_empty() || chunk.len() > limit;
             self.bytes.clear();
-            self.bytes.extend_from_slice(&chunk[chunk.len() - OUTPUT_LIMIT..]);
+            self.bytes.extend_from_slice(&chunk[chunk.len() - limit..]);
             return;
         }
         self.bytes.extend_from_slice(chunk);
-        if self.bytes.len() > OUTPUT_LIMIT {
-            let drop = self.bytes.len() - OUTPUT_LIMIT;
+        if self.bytes.len() > limit {
+            let drop = self.bytes.len() - limit;
             self.bytes.drain(..drop);
             self.truncated = true;
         }
@@ -611,20 +634,29 @@ impl Capped {
     }
 }
 
-fn drain(pipe: Option<impl Read + Send + 'static>) -> mpsc::Receiver<Capped> {
+/// Read a pipe to its end; `limit` keeps the tail of a message, while `None`
+/// keeps all of it for output that is parsed.
+fn drain(
+    pipe: Option<impl Read + Send + 'static>,
+    limit: Option<usize>,
+) -> mpsc::Receiver<Result<Capped, String>> {
     let (tx, rx) = mpsc::channel();
     std::thread::spawn(move || {
-        let mut capped = Capped { bytes: Vec::new(), truncated: false };
+        let mut capped = Capped::empty();
         if let Some(mut pipe) = pipe {
             let mut buffer = [0u8; 4096];
             loop {
                 match pipe.read(&mut buffer) {
-                    Ok(0) | Err(_) => break,
-                    Ok(read) => capped.push(&buffer[..read]),
+                    Ok(0) => break,
+                    Ok(read) => capped.push(&buffer[..read], limit),
+                    Err(error) => {
+                        let _ = tx.send(Err(error.to_string()));
+                        return;
+                    }
                 }
             }
         }
-        let _ = tx.send(capped);
+        let _ = tx.send(Ok(capped));
     });
     rx
 }
@@ -632,15 +664,38 @@ fn drain(pipe: Option<impl Read + Send + 'static>) -> mpsc::Receiver<Capped> {
 struct Git<'a> {
     root: PathBuf,
     cancelled: &'a dyn Fn() -> bool,
-    limit: Duration,
 }
 
 impl<'a> Git<'a> {
     fn new(root: &Path, cancelled: &'a dyn Fn() -> bool) -> Git<'a> {
-        Git { root: root.to_path_buf(), cancelled, limit: GIT_TIMEOUT }
+        Git { root: root.to_path_buf(), cancelled }
     }
 
     fn run(&self, label: &str, args: &[OsString], envs: &[(&str, OsString)]) -> Result<Output, String> {
+        self.run_with(label, args, envs, false, GIT_TIMEOUT)
+    }
+
+    fn run_full(&self, label: &str, args: &[OsString], envs: &[(&str, OsString)]) -> Result<Output, String> {
+        self.run_with(label, args, envs, true, GIT_TIMEOUT)
+    }
+
+    fn run_commit(
+        &self,
+        label: &str,
+        args: &[OsString],
+        envs: &[(&str, OsString)],
+    ) -> Result<Output, String> {
+        self.run_with(label, args, envs, false, COMMIT_TIMEOUT)
+    }
+
+    fn run_with(
+        &self,
+        label: &str,
+        args: &[OsString],
+        envs: &[(&str, OsString)],
+        full_stdout: bool,
+        limit: Duration,
+    ) -> Result<Output, String> {
         let started = Instant::now();
         if (self.cancelled)() {
             return Err(Stop::Cancelled.error(label));
@@ -678,8 +733,8 @@ impl<'a> Git<'a> {
                 format!("GitUnavailable: could not start `git`: {error}")
             }
         })?;
-        let stdout = drain(child.stdout.take());
-        let stderr = drain(child.stderr.take());
+        let stdout = drain(child.stdout.take(), (!full_stdout).then_some(OUTPUT_LIMIT));
+        let stderr = drain(child.stderr.take(), Some(OUTPUT_LIMIT));
         let mut stopped = None;
         let status = loop {
             if let Some(status) = child
@@ -695,8 +750,8 @@ impl<'a> Git<'a> {
                     .wait()
                     .map_err(|error| format!("GitError: `git {label}` did not finish: {error}"))?;
             }
-            if started.elapsed() >= self.limit {
-                stopped = Some(Stop::TimedOut(self.limit));
+            if started.elapsed() >= limit {
+                stopped = Some(Stop::TimedOut(limit));
                 let _ = child.kill();
                 break child
                     .wait()
@@ -707,8 +762,30 @@ impl<'a> Git<'a> {
         if let Some(stop) = stopped.filter(|_| !status.success()) {
             return Err(stop.error(label));
         }
-        let stdout = stdout.recv_timeout(DRAIN).unwrap_or(Capped { bytes: Vec::new(), truncated: false });
-        let stderr = stderr.recv_timeout(DRAIN).unwrap_or(Capped { bytes: Vec::new(), truncated: false });
-        Ok(Output { success: status.success(), stdout: stdout.text(), stderr: stderr.text() })
+        let stdout = match stdout.recv_timeout(DRAIN) {
+            Ok(Ok(captured)) => captured,
+            Ok(Err(error)) => {
+                return Err(format!("GitError: cannot read `git {label}` stdout: {error}"));
+            }
+            Err(_) if full_stdout => {
+                return Err(format!(
+                    "GitError: `git {label}` stdout did not finish; its output may be incomplete"
+                ));
+            }
+            Err(_) => Capped::empty(),
+        };
+        let stderr = match stderr.recv_timeout(DRAIN) {
+            Ok(Ok(captured)) => captured,
+            Ok(Err(error)) => {
+                return Err(format!("GitError: cannot read `git {label}` stderr: {error}"));
+            }
+            Err(_) => Capped::empty(),
+        };
+        Ok(Output {
+            success: status.success(),
+            stdout: stdout.text(),
+            stdout_truncated: stdout.truncated,
+            stderr: stderr.text(),
+        })
     }
 }

@@ -320,6 +320,29 @@ fn commit_handles_new_deleted_folders_ignored_and_all() {
 }
 
 #[test]
+fn commit_handles_many_long_file_names() {
+    let Some(fixture) = configured() else { return };
+    let root = fixture.root();
+    let mut names = Vec::new();
+    for index in 0..600 {
+        let relative =
+            format!("many_files_directory/a_very_long_file_name_for_the_git_list_test_{index:03}.txt");
+        write_file(&root.join(&relative), &format!("file {index}\n"));
+        names.push(relative);
+    }
+    names.sort();
+    assert!(names.iter().map(String::len).sum::<usize>() > 8192, "the file list exceeds the message cap");
+    let report =
+        commit(&root, commit_params("Six hundred long file names", None, true, false), &|| false).unwrap();
+    let mut files: Vec<String> =
+        report["files"].as_array().unwrap().iter().map(|value| value.as_str().unwrap().to_string()).collect();
+    files.sort();
+    assert_eq!(files.len(), 600);
+    assert_eq!(files, names);
+    assert_eq!(git_out(&root, &["status", "--porcelain"]), "");
+}
+
+#[test]
 fn commit_rejects_paths_outside_the_project_and_missing_choices() {
     let Some(fixture) = configured() else { return };
     let root = fixture.root();
@@ -475,6 +498,27 @@ fn commit_refuses_detached_head_merge_and_rebase() {
     assert_eq!(error_kind(&error), "RebaseInProgress", "{error}");
     assert!(error.contains("rebase"), "{error}");
     git(&root, &["rebase", "--abort"]);
+}
+
+#[test]
+fn commit_refuses_cherry_pick_in_progress() {
+    let Some(fixture) = configured() else { return };
+    let root = fixture.root();
+    let base_branch = current_branch(&root);
+    git(&root, &["switch", "-q", "-c", "pick"]);
+    write_file(&root.join("pkg/core.py"), "def picked_side():\n    return 8\n");
+    git(&root, &["add", "pkg/core.py"]);
+    git(&root, &["commit", "-q", "-m", "picked side"]);
+    let picked = head_commit(&root);
+    git(&root, &["switch", "-q", &base_branch]);
+    write_file(&root.join("pkg/core.py"), "def base_side():\n    return 9\n");
+    git(&root, &["add", "pkg/core.py"]);
+    git(&root, &["commit", "-q", "-m", "base side"]);
+    assert!(!git_try(&root, &["cherry-pick", &picked]));
+    let error = commit(&root, commit_params("cherry-pick", None, true, false), &|| false).unwrap_err();
+    assert_eq!(error_kind(&error), "CherryPickInProgress", "{error}");
+    assert!(error.contains("cherry-pick"), "{error}");
+    git(&root, &["cherry-pick", "--abort"]);
 }
 
 #[test]

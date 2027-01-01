@@ -665,9 +665,12 @@ fn git_refusal(method: &str, message: &str) -> String {
             format!("Refused, nothing changed: {detail}")
         }
         "NothingToCommit" => format!("Nothing to commit: {detail}"),
-        "DetachedHead" | "MergeInProgress" | "RebaseInProgress" | "GitAuthorMissing" => {
-            format!("Not committed: {detail}")
-        }
+        "DetachedHead"
+        | "MergeInProgress"
+        | "RebaseInProgress"
+        | "CherryPickInProgress"
+        | "RevertInProgress"
+        | "GitAuthorMissing" => format!("Not committed: {detail}"),
         "CommitRejected" => {
             let detail = detail.strip_prefix("the commit was not made: ").unwrap_or(detail);
             format!("Not committed: {detail}")
