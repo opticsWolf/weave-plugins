@@ -11,9 +11,12 @@ described in `RELEASING.md`.
   node and in its panels: Document Converter in Bobine, and Knowledge Graph
   and Knowledge Search in Brocart. Saved graphs open as before.
 
-## 2027-01-02 — Craie 0.3.0
+## 2027-01-02 — Craie 0.3.1
 
-### Craie 0.3.0 — `craie-v0.3.0`
+### Craie 0.3.1 — `craie-v0.3.1`
+
+There is no 0.3.0 download: `craie-v0.3.0` was tagged before its checks were
+done.
 
 - New Create Branch and Commit nodes and `craie.branch_create` and `craie.commit`
   RPC methods. Both start with a dry run and change nothing until told to

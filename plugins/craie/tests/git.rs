@@ -669,6 +669,8 @@ fn dry_runs_change_nothing() {
 fn commit_follows_the_projects_git_setting() {
     let Some(fixture) = git_fixture() else { return };
     let root = fixture.root();
+    git(&root, &["config", "user.name", "Craie Test"]);
+    git(&root, &["config", "user.email", "craie@example.invalid"]);
     write_file(&root.join(".coderadar.toml"), "[git]\nallow_write = false\n");
     let project = open(&root);
     let changed = "def blocked():\n    return 1\n";

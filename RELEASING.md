@@ -23,7 +23,7 @@ green CI, plus per-platform archives whose SHA-256 digests feed Weave's
 | embroider (engine) | 0.17.2 | crates.io |
 | bobine (engine) | 0.13.2 | crates.io |
 | weave-plugin | 1.3 | — |
-| Craie | 0.3.0 | `craie-v0.3.0` (supersedes `craie-v0.2.1` and older) |
+| Craie | 0.3.1 | `craie-v0.3.1` (supersedes `craie-v0.3.0` and older) |
 | Embroider | 0.2.2 | `embroider-v0.2.2` (supersedes `embroider-v0.2.1` and older) |
 | Bobine | 0.2.2 | `bobine-v0.2.2` (supersedes `bobine-v0.2.1` and older) |
 | Brocart | 0.1.3 | `brocart-v0.1.3` (supersedes `brocart-v0.1.2` and older) |
@@ -32,7 +32,9 @@ The four M8 plugin tags (`craie-v0.1.0`, `embroider-v0.2.0`, `bobine-v0.2.0`,
 `brocart-v0.1.0`) point at the same `main` commit. Brocart 0.1.2 is a
 follow-up patch on `main` that supersedes `brocart-v0.1.0` and
 `brocart-v0.1.1`; neither has release archives, and both tags stay on their
-original commits and are never moved.
+original commits and are never moved. `craie-v0.3.0` has no release archives
+either: it was tagged before CI on `main` was green, and 0.3.1 is the same
+plugin.
 Craie, Embroider and
 Bobine keep `weave-plugin 1.2` manifests, which `weave-plugin 1.3` hosts load;
 Brocart's manifest opts into format `weave-plugin 1.3` for its `[[port_type]]`

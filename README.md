@@ -61,7 +61,7 @@ with CodeRadar 0.20.6 and OKFgraph 0.21.5:
 
 | Plugin | Version | Tag |
 |---|---|---|
-| Craie | 0.3.0 | `craie-v0.3.0` |
+| Craie | 0.3.1 | `craie-v0.3.1` |
 | Embroider | 0.2.2 | `embroider-v0.2.2` |
 | Bobine | 0.2.2 | `bobine-v0.2.2` |
 | Brocart | 0.1.3 | `brocart-v0.1.3` |
