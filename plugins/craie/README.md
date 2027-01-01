@@ -163,18 +163,25 @@ the unconfirmed warning is only shown on timeout or over RPC.
 
 ## Branches and commits
 
-Create Branch (`craie.branch_create`) and Commit (`craie.commit`) run your own
-`git` in the project. Both start with a dry run, which shows what would happen
-and changes nothing; pass `"dry_run": false` or turn **Dry run** off to apply.
-They never push, amend or force anything, and never discard local changes.
+Create Branch (`craie.branch_create`) and Commit (`craie.commit`) both start
+with a dry run, which shows what would happen and changes nothing; pass
+`"dry_run": false` or turn **Dry run** off to apply. They never push, amend or
+force anything, and never discard local changes.
 
-Create Branch takes `name` and optionally `start_point` (empty uses the current
-commit) and `switch` (true by default). Names are checked with
-`git check-ref-format --branch`. An existing branch is an error and is never
-reset. A switch that would overwrite local changes is refused, with Git's
-reason passed on.
+Create Branch uses CodeRadar, which changes branches only where the project's
+`.coderadar.toml` allows it:
 
-Commit takes `message` and either `paths` (files or folders, including new and
+```toml
+[git]
+allow_write = true
+```
+
+It takes `name` and optionally `start_point` (empty uses the current commit)
+and `switch` (true by default). An existing branch is an error and is never
+reset. A switch takes your local changes along. When it would overwrite one of
+them, or a merge or rebase is unfinished, it is refused and no branch is made.
+
+Commit runs your own `git`, so your hooks run too. It takes `message` and either `paths` (files or folders, including new and
 deleted files) or `all: true`; giving neither, or both, is an error. Paths must
 be inside the project root, and ignored files are not added. Only the selected
 paths are committed: other changes already staged for other files stay staged.
@@ -184,8 +191,8 @@ returned with its output; the staged state is left as it was. The commit uses
 the author configured in Git, and says so when there is none. It returns the
 new commit id, branch, message and files.
 
-Every Git command runs without reading input and is cancelled when the call or
-node is cancelled. Commands stop after 60 seconds; Commit waits up to 10
+Every command Commit runs reads no input and is cancelled when the call or node
+is cancelled. Commands stop after 60 seconds; Commit waits up to 10
 minutes so hooks can build or test.
 
 ## RPC methods

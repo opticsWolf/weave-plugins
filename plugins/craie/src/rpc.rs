@@ -538,10 +538,10 @@ static METHODS: LazyLock<Vec<Method>> = LazyLock::new(|| {
             "Local and remote-tracking branches, compared with a parent branch.",
             hints = [("parent_ref", "string")]
         ),
-        // ── Git writes (dry_run defaults to true; runs the user's git) ──
+        // ── Git writes (dry_run defaults to true) ──
         Method {
             name: "craie.branch_create",
-            api: "craie::git::branch_create",
+            api: "coderadar::api::Project::git_branch_create, git_switch",
             access: Access::Write,
             shape: Shape::Row,
             summary: "Create a local branch from the current commit or a start point, and optionally switch to it (plan, or apply with dry_run false).",
@@ -550,7 +550,7 @@ static METHODS: LazyLock<Vec<Method>> = LazyLock::new(|| {
             required: &["name"],
             call: |project, params, cancelled| {
                 let params: BranchCreateParams = decode(params)?;
-                crate::git::branch_create(&project.root(), params, cancelled)
+                crate::git::branch_create(project, params, cancelled)
             },
             check: |params| decode::<BranchCreateParams>(params).map(|_| ()),
         },

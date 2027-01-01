@@ -3,11 +3,10 @@
 
 //! Local Git writes: creating a branch and committing.
 //!
-//! Both operations run the user's `git`, never a library that might differ
-//! from it: branch names are checked with `git check-ref-format --branch`,
-//! commits run the repository's hooks, and the configured Git author is used
-//! as it is. Inputs are always fenced from Git options, and every call has a
-//! time limit, never reads from a terminal and can be cancelled.
+//! Branches are CodeRadar's. Committing runs the user's `git`, because
+//! CodeRadar's commit does not run the repository's hooks or sign yet: inputs
+//! are fenced from Git options, and every call has a time limit, never reads
+//! from a terminal and can be cancelled.
 
 use std::ffi::OsString;
 use std::fs;
@@ -18,6 +17,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
+use coderadar::api::{GitBranchCreateParams, GitBranchDeleteParams, GitSwitchParams, Project};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value as Json};
 
@@ -76,51 +76,73 @@ impl Default for CommitParams {
     }
 }
 
-/// Create a local branch, optionally switching to it.
+/// Create a local branch and optionally switch to it, with CodeRadar's own
+/// branch operations.
+///
+/// A switch takes local changes along and is refused when it would overwrite
+/// one. CodeRadar switches only to a branch that exists, so a refused switch
+/// takes the new branch back: nothing has changed then.
 pub fn branch_create(
-    root: &Path,
+    project: &Project,
     params: BranchCreateParams,
     cancelled: &dyn Fn() -> bool,
 ) -> Result<Json, String> {
     let BranchCreateParams { name, start_point, switch, dry_run, session_id: _ } = params;
-    let git = Git::new(root, cancelled);
-    ensure_repository(&git)?;
-    validate_branch_name(&git, &name)?;
-    let full_ref = format!("refs/heads/{name}");
-    if branch_exists(&git, &full_ref)? {
-        return Err(format!(
-            "BranchExists: branch {name:?} already exists; choose another name or switch to it"
-        ));
+    if cancelled() {
+        return Err("Cancelled: the call was cancelled".to_string());
     }
-    let start_point = start_point.as_deref().map(str::trim).filter(|text| !text.is_empty());
-    let oid = resolve_start_point(&git, start_point)?;
-    let created = !dry_run;
-    let switched = switch && created;
+    // CodeRadar takes such a name; Git reads it as an option everywhere after.
+    if name.starts_with('-') {
+        return Err(format!("InvalidRequest: invalid branch name {name:?}: it cannot start with '-'"));
+    }
+    let start_point = start_point.map(|text| text.trim().to_string()).filter(|text| !text.is_empty());
+    let create = |dry_run| {
+        let params = GitBranchCreateParams {
+            name: name.clone(),
+            start_point: start_point.clone(),
+            force: false,
+            dry_run,
+        };
+        project.git_branch_create(params).map_err(|error| {
+            if error.starts_with("InvalidRequest:") && error.ends_with("already exists") {
+                format!("BranchExists: branch {name:?} already exists; choose another name or switch to it")
+            } else {
+                error
+            }
+        })
+    };
+    let plan = create(true)?;
     if !dry_run {
         if switch {
-            let args = os_args(&["switch", "--create", &name, &oid]);
-            let out = git.run("switch", &args, &[])?;
-            if !out.success {
-                return Err(format!("SwitchRefused: cannot switch to new branch {name:?}: {}", out.detail()));
-            }
-        } else {
-            let args = os_args(&["branch", &name, &oid]);
-            let out = git.run("branch", &args, &[])?;
-            if !out.success {
-                if branch_exists(&git, &full_ref)? {
-                    return Err(format!("BranchExists: branch {name:?} already exists"));
-                }
-                return Err(format!("GitError: `git branch` failed: {}", out.detail()));
+            let root = project.root();
+            check_operation_in_progress(&Git::new(&root, cancelled), &root)?;
+        }
+        create(false)?;
+        if switch {
+            let to = GitSwitchParams { branch: name.clone(), keep_dirty: true, dry_run: false };
+            if let Err(error) = project.git_switch(to) {
+                let undo = GitBranchDeleteParams { name: name.clone(), force: true, dry_run: false };
+                let left = match project.git_branch_delete(undo) {
+                    Ok(_) => String::new(),
+                    Err(undo) => format!("; the branch was created and could not be removed: {undo}"),
+                };
+                return Err(match error.strip_prefix("DirtyWorktree:") {
+                    Some(paths) => {
+                        let paths = paths.rsplit(": ").next().unwrap_or(paths).trim();
+                        format!("SwitchRefused: local changes would be overwritten: {paths}{left}")
+                    }
+                    None => format!("{error}{left}"),
+                });
             }
         }
     }
     Ok(json!({
         "branch": name,
-        "commit": oid,
+        "commit": plan.0["target"],
         "start_point": start_point,
         "switch": switch,
-        "switched": switched,
-        "created": created,
+        "switched": switch && !dry_run,
+        "created": !dry_run,
         "dry_run": dry_run,
     }))
 }
@@ -318,13 +340,6 @@ fn normalize_paths(root: &Path, paths: &[String]) -> Result<Vec<String>, String>
 }
 
 /// Reject control characters before a name is handed to Git.
-fn check_text(what: &str, text: &str) -> Result<(), String> {
-    if text.chars().any(|c| c.is_control()) {
-        return Err(format!("InvalidRequest: {what} {text:?} contains a control character"));
-    }
-    Ok(())
-}
-
 fn ensure_repository(git: &Git) -> Result<(), String> {
     let args = os_args(&["rev-parse", "--git-dir"]);
     let out = git.run("repository check", &args, &[])?;
@@ -333,65 +348,6 @@ fn ensure_repository(git: &Git) -> Result<(), String> {
     } else {
         Err(format!("GitError: not a Git repository: {}", out.detail()))
     }
-}
-
-fn validate_branch_name(git: &Git, name: &str) -> Result<(), String> {
-    if name.trim().is_empty() {
-        return Err("InvalidRequest: a branch name is required".to_string());
-    }
-    check_text("branch name", name)?;
-    if name.starts_with('-') {
-        return Err(format!(
-            "InvalidRequest: invalid branch name {name:?}: a branch name cannot start with '-'"
-        ));
-    }
-    let args = os_args(&["check-ref-format", "--branch", name]);
-    let out = git.run_full("check-ref-format", &args, &[])?;
-    if !out.success {
-        return Err(format!("InvalidRequest: invalid branch name {name:?}: {}", out.detail()));
-    }
-    let parsed = out.stdout.trim();
-    if parsed != name {
-        return Err(format!("InvalidRequest: invalid branch name {name:?}: Git reads it as {parsed:?}"));
-    }
-    Ok(())
-}
-
-fn branch_exists(git: &Git, full_ref: &str) -> Result<bool, String> {
-    let args = os_args(&["show-ref", "--verify", "--quiet", full_ref]);
-    Ok(git.run("show-ref", &args, &[])?.success)
-}
-
-fn resolve_start_point(git: &Git, start_point: Option<&str>) -> Result<String, String> {
-    if let Some(point) = start_point {
-        check_text("start point", point)?;
-        if point.starts_with('-') {
-            return Err(format!("InvalidRequest: start point {point:?} is not allowed: it starts with '-'"));
-        }
-        let spec = format!("{point}^{{commit}}");
-        let args = os_args(&["rev-parse", "--verify", "--end-of-options", &spec]);
-        let out = git.run_full("rev-parse", &args, &[])?;
-        if !out.success {
-            return Err(format!("InvalidRequest: start point {point:?} is not a commit: {}", out.detail()));
-        }
-        let oid = out.stdout.trim().to_string();
-        if oid.is_empty() || !oid.chars().all(|c| c.is_ascii_hexdigit()) {
-            return Err(format!("InvalidRequest: start point {point:?} is not a commit"));
-        }
-        return Ok(oid);
-    }
-    let args = os_args(&["rev-parse", "--verify", "--quiet", "HEAD^{commit}"]);
-    let out = git.run_full("rev-parse", &args, &[])?;
-    if !out.success {
-        return Err(
-            "InvalidRequest: cannot create a branch before the first commit (HEAD has no commit)".to_string()
-        );
-    }
-    let oid = out.stdout.trim().to_string();
-    if oid.is_empty() || !oid.chars().all(|c| c.is_ascii_hexdigit()) {
-        return Err("GitError: cannot read the current commit".to_string());
-    }
-    Ok(oid)
 }
 
 fn head_commit(git: &Git) -> Result<Option<String>, String> {

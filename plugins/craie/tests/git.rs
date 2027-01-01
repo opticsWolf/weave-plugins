@@ -9,6 +9,7 @@ mod common;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
+use coderadar::api::{Project, ProjectConfig};
 use common::{git, git_available, Fixture, NodeClient, ServeClient};
 use craie::git::{branch_create, commit, BranchCreateParams, CommitParams};
 use craie::rpc::{CODERADAR_ERROR, INVALID_PARAMS};
@@ -27,7 +28,15 @@ fn configured() -> Option<Fixture> {
     let fixture = git_fixture()?;
     git(fixture.dir.path(), &["config", "user.name", "Craie Test"]);
     git(fixture.dir.path(), &["config", "user.email", "craie@example.invalid"]);
+    // CodeRadar changes branches only where the project allows it.
+    write_file(&fixture.dir.path().join(".coderadar.toml"), "[git]\nallow_write = true\n");
+    git(fixture.dir.path(), &["add", ".coderadar.toml"]);
+    git(fixture.dir.path(), &["commit", "-q", "-m", "allow Git writes"]);
     Some(fixture)
+}
+
+fn open(root: &Path) -> Project {
+    Project::open(root, ProjectConfig::default()).unwrap()
 }
 
 fn branch_params(name: &str, start_point: Option<&str>, switch: bool, dry_run: bool) -> BranchCreateParams {
@@ -127,11 +136,12 @@ fn write_file(path: &Path, text: &str) {
 fn branch_create_new_with_and_without_switch_and_start_point() {
     let Some(fixture) = configured() else { return };
     let root = fixture.root();
+    let project = open(&root);
     let base_branch = current_branch(&root);
     let base = head_commit(&root);
 
     // A dry run reports the plan and creates nothing.
-    let report = branch_create(&root, branch_params("feature", None, true, true), &|| false).unwrap();
+    let report = branch_create(&project, branch_params("feature", None, true, true), &|| false).unwrap();
     assert_eq!(report["dry_run"], true);
     assert_eq!(report["created"], false);
     assert_eq!(report["switched"], false);
@@ -141,7 +151,7 @@ fn branch_create_new_with_and_without_switch_and_start_point() {
     assert_eq!(current_branch(&root), base_branch);
 
     // Create and switch to the new branch.
-    let report = branch_create(&root, branch_params("feature", None, true, false), &|| false).unwrap();
+    let report = branch_create(&project, branch_params("feature", None, true, false), &|| false).unwrap();
     assert_eq!(report["dry_run"], false);
     assert_eq!(report["created"], true);
     assert_eq!(report["switched"], true);
@@ -153,7 +163,7 @@ fn branch_create_new_with_and_without_switch_and_start_point() {
     git(&root, &["add", "pkg/core.py"]);
     git(&root, &["commit", "-q", "-m", "change core"]);
     let newer = head_commit(&root);
-    let report = branch_create(&root, branch_params("no-switch", None, false, false), &|| false).unwrap();
+    let report = branch_create(&project, branch_params("no-switch", None, false, false), &|| false).unwrap();
     assert_eq!(report["created"], true);
     assert_eq!(report["switched"], false);
     assert_eq!(current_branch(&root), "feature");
@@ -161,7 +171,7 @@ fn branch_create_new_with_and_without_switch_and_start_point() {
 
     // Start from an explicit start point.
     let report =
-        branch_create(&root, branch_params("from-base", Some(&base_branch), false, false), &|| false)
+        branch_create(&project, branch_params("from-base", Some(&base_branch), false, false), &|| false)
             .unwrap();
     assert_eq!(report["commit"], base);
     assert_eq!(report["start_point"], base_branch);
@@ -170,7 +180,7 @@ fn branch_create_new_with_and_without_switch_and_start_point() {
     assert_eq!(current_branch(&root), "feature");
 
     // A cancelled call changes nothing.
-    let error = branch_create(&root, branch_params("cancelled", None, true, false), &|| true).unwrap_err();
+    let error = branch_create(&project, branch_params("cancelled", None, true, false), &|| true).unwrap_err();
     assert_eq!(error_kind(&error), "Cancelled", "{error}");
     assert!(!branch_exists(&root, "cancelled"));
 }
@@ -179,21 +189,22 @@ fn branch_create_new_with_and_without_switch_and_start_point() {
 fn branch_create_rejects_bad_and_existing_names() {
     let Some(fixture) = configured() else { return };
     let root = fixture.root();
+    let project = open(&root);
     let base_branch = current_branch(&root);
 
     for bad in ["", "   ", "bad name", "foo..bar", "a//b", "--force", "-b"] {
-        let error = branch_create(&root, branch_params(bad, None, true, false), &|| false).unwrap_err();
+        let error = branch_create(&project, branch_params(bad, None, true, false), &|| false).unwrap_err();
         assert_eq!(error_kind(&error), "InvalidRequest", "{bad:?}: {error}");
         assert!(!branch_exists(&root, bad));
     }
     assert_eq!(current_branch(&root), base_branch);
 
     let base = head_commit(&root);
-    branch_create(&root, branch_params("taken", None, false, false), &|| false).unwrap();
+    branch_create(&project, branch_params("taken", None, false, false), &|| false).unwrap();
     write_file(&root.join("pkg/core.py"), "def later():\n    return 2\n");
     git(&root, &["add", "pkg/core.py"]);
     git(&root, &["commit", "-q", "-m", "later"]);
-    let error = branch_create(&root, branch_params("taken", None, true, false), &|| false).unwrap_err();
+    let error = branch_create(&project, branch_params("taken", None, true, false), &|| false).unwrap_err();
     assert_eq!(error_kind(&error), "BranchExists", "{error}");
     assert!(error.contains("already exists"), "{error}");
     assert_eq!(git_out(&root, &["rev-parse", "refs/heads/taken"]), base);
@@ -204,6 +215,7 @@ fn branch_create_rejects_bad_and_existing_names() {
 fn branch_create_switch_never_discards_changes() {
     let Some(fixture) = configured() else { return };
     let root = fixture.root();
+    let project = open(&root);
     let base_branch = current_branch(&root);
     let base = head_commit(&root);
 
@@ -216,8 +228,8 @@ fn branch_create_switch_never_discards_changes() {
 
     let dirty = "def local_change():\n    return 3\n";
     write_file(&root.join("pkg/core.py"), dirty);
-    let error =
-        branch_create(&root, branch_params("conflict", Some("other"), true, false), &|| false).unwrap_err();
+    let error = branch_create(&project, branch_params("conflict", Some("other"), true, false), &|| false)
+        .unwrap_err();
     assert_eq!(error_kind(&error), "SwitchRefused", "{error}");
     assert!(error.contains("overwritten") || error.contains("local changes"), "{error}");
     assert!(!branch_exists(&root, "conflict"));
@@ -225,10 +237,83 @@ fn branch_create_switch_never_discards_changes() {
     assert_eq!(std::fs::read_to_string(root.join("pkg/core.py")).unwrap(), dirty);
 
     // A compatible switch carries the change over and keeps it.
-    let report = branch_create(&root, branch_params("carry", None, true, false), &|| false).unwrap();
+    let report = branch_create(&project, branch_params("carry", None, true, false), &|| false).unwrap();
     assert_eq!(report["switched"], true);
     assert_eq!(current_branch(&root), "carry");
     assert_eq!(std::fs::read_to_string(root.join("pkg/core.py")).unwrap(), dirty);
+}
+
+/// The project's own setting decides; without it nothing is created.
+#[test]
+fn branch_create_follows_the_projects_git_setting() {
+    let Some(fixture) = git_fixture() else { return };
+    let root = fixture.root();
+    let project = open(&root);
+    let before = current_branch(&root);
+    let plan = branch_create(&project, branch_params("feature", None, true, true), &|| false).unwrap();
+    assert_eq!(plan["created"], false);
+    let error = branch_create(&project, branch_params("feature", None, true, false), &|| false).unwrap_err();
+    assert_eq!(error_kind(&error), "GitWriteDisabled", "{error}");
+    assert!(error.contains("allow_write"), "it says how to allow it: {error}");
+    assert!(!branch_exists(&root, "feature"));
+    assert_eq!(current_branch(&root), before);
+}
+
+#[test]
+fn branch_create_waits_for_an_unfinished_merge() {
+    let Some(fixture) = configured() else { return };
+    let root = fixture.root();
+    let project = open(&root);
+    write_file(&root.join(".git/MERGE_HEAD"), &head_commit(&root));
+    branch_create(&project, branch_params("feature", None, true, false), &|| false).unwrap_err();
+    assert!(!branch_exists(&root, "feature"));
+}
+
+/// A linked worktree switches its own branch and leaves the main one alone.
+#[test]
+fn branch_create_works_in_a_linked_worktree() {
+    let Some(fixture) = configured() else { return };
+    let root = fixture.root();
+    let main_branch = current_branch(&root);
+    let away = tempfile::tempdir().unwrap();
+    let linked = away.path().join("linked");
+    git(&root, &["worktree", "add", "-q", "-b", "agent", &linked.to_string_lossy()]);
+    let project = open(&linked);
+    write_file(&linked.join("pkg/core.py"), "def mine():\n    return 1\n");
+    branch_create(&project, branch_params("agent-two", None, true, false), &|| false).unwrap();
+    assert_eq!(current_branch(&linked), "agent-two");
+    assert_eq!(current_branch(&root), main_branch);
+    assert_eq!(status(&linked), "M pkg/core.py");
+}
+
+#[test]
+fn branch_create_keeps_what_is_staged() {
+    let Some(fixture) = configured() else { return };
+    let root = fixture.root();
+    write_file(&root.join("staged.txt"), "staged\n");
+    git(&root, &["add", "staged.txt"]);
+    branch_create(&open(&root), branch_params("feature", None, true, false), &|| false).unwrap();
+    assert_eq!(status(&root), "A  staged.txt");
+}
+
+/// A new branch on the same commit changes no file, so nothing is rebuilt.
+#[test]
+#[ignore = "CodeRadar 0.20.5 writes every file again on a switch; see its plan-git-commit-hooks.md"]
+fn branch_create_leaves_unchanged_files_alone() {
+    let Some(fixture) = configured() else { return };
+    let root = fixture.root();
+    let project = open(&root);
+    let old = std::time::SystemTime::now() - std::time::Duration::from_secs(3600);
+    let file = std::fs::File::options().write(true).open(root.join("pkg/util.py")).unwrap();
+    file.set_modified(old).unwrap();
+    drop(file);
+    let written = std::fs::metadata(root.join("pkg/util.py")).unwrap().modified().unwrap();
+    branch_create(&project, branch_params("feature", None, true, false), &|| false).unwrap();
+    assert_eq!(
+        std::fs::metadata(root.join("pkg/util.py")).unwrap().modified().unwrap(),
+        written,
+        "an unchanged file was written again"
+    );
 }
 
 #[test]
@@ -531,7 +616,8 @@ fn dry_runs_change_nothing() {
     let before_index = index_bytes(&root);
 
     let report =
-        branch_create(&root, branch_params("planned", Some(&base_branch), true, true), &|| false).unwrap();
+        branch_create(&open(&root), branch_params("planned", Some(&base_branch), true, true), &|| false)
+            .unwrap();
     assert_eq!(report["dry_run"], true);
     assert_eq!(report["created"], false);
     assert_eq!(report["switched"], false);

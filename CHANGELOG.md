@@ -9,7 +9,8 @@ described in `RELEASING.md`.
 
 - New Create Branch and Commit nodes and `craie.branch_create` and `craie.commit`
   RPC methods. Both start with a dry run and change nothing until told to
-  apply. Create Branch checks names with Git's rules, refuses an existing
+  apply. Create Branch uses CodeRadar, so the project's `.coderadar.toml` has to
+  allow it with `allow_write = true` under `[git]`. It refuses an existing
   branch, and never discards changes when switching. Commit takes explicit
   files or folders, or `all: true`, commits only those paths, keeps other staged
   changes staged, runs Git hooks, and uses the configured Git author. Commit

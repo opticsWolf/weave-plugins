@@ -661,7 +661,12 @@ fn git_refusal(method: &str, message: &str) -> String {
     let message = message.strip_prefix(method).and_then(|rest| rest.strip_prefix(": ")).unwrap_or(message);
     let (kind, detail) = message.split_once(": ").unwrap_or(("", message));
     match kind {
-        "InvalidRequest" | "BranchExists" | "SwitchRefused" => {
+        "InvalidRequest" | "BranchExists" | "SwitchRefused" | "GitWriteDisabled" => {
+            format!("Refused, nothing changed: {detail}")
+        }
+        "MergeInProgress" | "RebaseInProgress" | "CherryPickInProgress" | "RevertInProgress"
+            if method == "craie.branch_create" =>
+        {
             format!("Refused, nothing changed: {detail}")
         }
         "NothingToCommit" => format!("Nothing to commit: {detail}"),
