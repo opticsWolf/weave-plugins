@@ -14,8 +14,9 @@
 
 Craie brings [CodeRadar](https://github.com/opticsWolf/CodeRadar)'s code
 intelligence to Weave: symbol search, call graphs, blast radius, code smells,
-dead code, clones, cycles, Git history, and pull request and issue reports, as
-nodes on the canvas and as `craie.*` RPC methods. The package and the binary are both named `craie`.
+dead code, clones, cycles, Git history, branch creation and commits, and pull
+request and issue reports, as nodes on the canvas and as `craie.*` RPC methods.
+The package and the binary are both named `craie`.
 
 Craie links no ONNX Runtime. Keyword search, the reports and the code changes
 work on their own; only semantic search needs a running
@@ -82,10 +83,14 @@ other nodes, or name the repository in each node's `root` control.
 | `craie.issue_draft` | Issue Draft | Draft an issue about named code, a stack trace or PR Check's findings |
 | `craie.issue_create` | Create Issue | File that issue on GitHub, or preview it |
 | `craie.pr_create` | Create Pull Request | Open a pull request on GitHub, or preview it |
+| `craie.branch_create` | Create Branch | Create a local branch, optionally switch to it, or preview it |
+| `craie.commit` | Commit | Commit chosen files or folders, or all changes, on the current branch |
 
 Nodes and RPC methods share one method table, so both return the same results.
-The declarations are in `declarations/`. The node kinds never change your
-source files. Only Create Issue and Create Pull Request can post anything.
+The declarations are in `declarations/`. Read-only and report nodes never
+change your files. Create Branch and Commit change your local Git repository
+only when you trigger them with Dry run off. Only Create Issue and Create Pull
+Request can post anything.
 
 ## Pull requests and issues
 
@@ -156,6 +161,32 @@ Cancelling a Create Issue or Create Pull Request node in Weave stops `gh`, but
 Weave drops late status and error frames after a detached run is cancelled, so
 the unconfirmed warning is only shown on timeout or over RPC.
 
+## Branches and commits
+
+Create Branch (`craie.branch_create`) and Commit (`craie.commit`) run your own
+`git` in the project. Both start with a dry run, which shows what would happen
+and changes nothing; pass `"dry_run": false` or turn **Dry run** off to apply.
+They never push, amend or force anything, and never discard local changes.
+
+Create Branch takes `name` and optionally `start_point` (empty uses the current
+commit) and `switch` (true by default). Names are checked with
+`git check-ref-format --branch`. An existing branch is an error and is never
+reset. A switch that would overwrite local changes is refused, with Git's
+reason passed on.
+
+Commit takes `message` and either `paths` (files or folders, including new and
+deleted files) or `all: true`; giving neither, or both, is an error. Paths must
+be inside the project root, and ignored files are not added. Only the selected
+paths are committed: other changes already staged for other files stay staged.
+A detached HEAD, a merge or rebase in progress, and nothing to commit are clear
+errors. Git hooks run and a hook's refusal is returned with its output; the
+staged state is left as it was. The commit uses the author configured in Git,
+and says so when there is none. It returns the new commit id, branch, message
+and files.
+
+Every Git command runs without reading input, is stopped after 60 seconds, and
+is cancelled when the call or node is cancelled.
+
 ## RPC methods
 
 | Group | Methods |
@@ -165,18 +196,19 @@ the unconfirmed warning is only shown on timeout or over RPC.
 | Reports | `craie.smells`, `craie.dead_code`, `craie.clones`, `craie.scaffolding`, `craie.cycles`, `craie.coupling` |
 | Notes | `craie.annotations`, `craie.comments`, `craie.annotation_history`, `craie.comment_history`, `craie.open_items` |
 | History | `craie.history`, `craie.blame`, `craie.as_of`, `craie.changes_between` |
-| Git | `craie.head`, `craie.is_clean`, `craie.diff`, `craie.branches` |
+| Git | `craie.head`, `craie.is_clean`, `craie.diff`, `craie.branches`, `craie.branch_create`, `craie.commit` |
 | Pull requests and issues | `craie.pr_brief`, `craie.pr_check`, `craie.issue_draft`, `craie.issue_from_diff`, `craie.issue_create`, `craie.pr_create` |
 | Index | `craie.status`, `craie.reindex`, `craie.compute_embeddings`, `craie.update_file` |
 | Code changes | `craie.replace_body`, `craie.update_signature`, `craie.rename`, `craie.create_entity` |
 | Service | `craie.ping`, `craie.methods`, `craie.projects` |
 
 The four code changes only return a plan unless you pass `"dry_run": false`.
-The two filing methods are also dry runs unless you pass `"dry_run": false`.
-The other pull request and issue methods return Markdown with
-`"format": "markdown"`. Reads run at the same time; changes and reindexes to
-one project take turns and don't block reads. Filing waits for nothing and
-blocks nothing, even while it talks to GitHub. The full contract, with every parameter, is
+The two filing methods and Create Branch and Commit are also dry runs unless
+you pass `"dry_run": false`. The other pull request and issue methods return
+Markdown with `"format": "markdown"`. Reads run at the same time; changes and
+reindexes to one project take turns and don't block reads. Filing waits for
+nothing and blocks nothing, even while it talks to GitHub. The full contract,
+with every parameter, is
 [`contract/craie-rpc-1.json`](contract/craie-rpc-1.json).
 
 ## Index and settings

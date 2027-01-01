@@ -1,0 +1,182 @@
+{
+  "format": "weave-declaration-2",
+  "kind": "craie.commit",
+  "module": "craie",
+  "language": "rust",
+  "provider": "process",
+  "meta": {
+    "name": "Commit",
+    "class": "Craie",
+    "subclass": "Git",
+    "summary": "Commit chosen files or everything in the repository, or preview it with a dry run.",
+    "description": "Commits only the files or folders you list, or everything in the project when All is on, using your configured Git author and running your Git hooks. Runs only when you trigger it. Dry run is on by default and changes nothing. Nothing is pushed or amended, and staged changes for other files stay staged.",
+    "tags": [
+      "craie",
+      "code",
+      "git",
+      "commit",
+      "save"
+    ],
+    "aliases": [
+      "commit",
+      "git_commit",
+      "save_changes"
+    ],
+    "icon": "git-commit-horizontal",
+    "title": "Commit",
+    "version": 1
+  },
+  "execution": "threaded_manual",
+  "effects": {
+    "reads": [
+      "fs"
+    ],
+    "writes": [
+      "fs"
+    ],
+    "deterministic": false,
+    "cost": "moderate"
+  },
+  "capabilities": [
+    "fs",
+    "subprocess",
+    "threads"
+  ],
+  "ports": {
+    "inputs": [
+      {
+        "name": "project",
+        "type": "dict",
+        "required": false,
+        "shape_hint": "the handle a Craie Project node outputs",
+        "description": "The project to commit in. Without it, set Project root."
+      },
+      {
+        "name": "message",
+        "type": "string",
+        "fallback": "control:message",
+        "shape_hint": "a commit message",
+        "description": "The commit message."
+      },
+      {
+        "name": "paths",
+        "type": "string",
+        "fallback": "control:paths",
+        "shape_hint": "a comma-separated list",
+        "description": "Files or folders to commit, relative to the project root, separated by commas. New, changed and deleted files are included; ignored files are left out."
+      },
+      {
+        "name": "all",
+        "type": "bool",
+        "fallback": "control:all",
+        "shape_hint": "on or off",
+        "description": "Commit every change in the project, including new and deleted files, except ignored files."
+      },
+      {
+        "name": "exec_in",
+        "type": "exec",
+        "required": false,
+        "shape_hint": "a trigger",
+        "description": "Wire a trigger here to run the node. With Dry run off, this makes the commit."
+      }
+    ],
+    "outputs": [
+      {
+        "name": "commit",
+        "type": "string",
+        "description": "The new commit's full id. Empty on a dry run."
+      },
+      {
+        "name": "branch",
+        "type": "string",
+        "description": "The branch the commit was made on."
+      },
+      {
+        "name": "files",
+        "type": "json",
+        "description": "The files in the commit, or that would be committed on a dry run."
+      },
+      {
+        "name": "committed",
+        "type": "bool",
+        "description": "True when the commit was made, false on a dry run."
+      },
+      {
+        "name": "result",
+        "type": "json",
+        "description": "The full report: commit id, branch, message, files, committed and dry run."
+      }
+    ]
+  },
+  "controls": [
+    {
+      "kind": "path",
+      "name": "root",
+      "label": "Project root",
+      "description": "The repository's folder, used when no project is wired in.",
+      "role": "INTERNAL",
+      "datatype": "dirpath",
+      "default": "",
+      "mode": "folder"
+    },
+    {
+      "kind": "separator"
+    },
+    {
+      "kind": "text",
+      "name": "message",
+      "label": "Message",
+      "description": "The commit message.",
+      "role": "BIDIRECTIONAL",
+      "datatype": "string",
+      "default": "",
+      "multiline": true
+    },
+    {
+      "kind": "separator"
+    },
+    {
+      "kind": "text",
+      "name": "paths",
+      "label": "Files and folders",
+      "description": "Files or folders to commit, relative to the project root, separated by commas. Leave empty and turn on All to commit everything.",
+      "role": "BIDIRECTIONAL",
+      "datatype": "string",
+      "default": ""
+    },
+    {
+      "kind": "bool",
+      "name": "all",
+      "label": "All changes",
+      "description": "Commit every change in the project, including new and deleted files, except ignored files. Cannot be used together with Files and folders.",
+      "role": "BIDIRECTIONAL",
+      "datatype": "bool",
+      "default": false
+    },
+    {
+      "kind": "separator"
+    },
+    {
+      "kind": "bool",
+      "name": "dry_run",
+      "label": "Dry run",
+      "description": "On: show what would be committed and change nothing. Off: the next run makes the commit.",
+      "role": "INTERNAL",
+      "datatype": "bool",
+      "default": true
+    },
+    {
+      "kind": "display",
+      "name": "status",
+      "label": "Status",
+      "description": "Whether the last run was a dry run, made the commit, or why it was refused.",
+      "role": "DISPLAY",
+      "datatype": "string",
+      "persisted": false,
+      "default": "—"
+    }
+  ],
+  "state": {
+    "api": 1
+  }
+}

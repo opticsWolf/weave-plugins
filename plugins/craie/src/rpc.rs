@@ -39,6 +39,7 @@ use coderadar::api::{
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value as Json};
 
+use crate::git::{BranchCreateParams, CommitParams};
 use crate::registry::{self, Registry};
 use crate::workflow::{self, WorkflowParams};
 
@@ -537,6 +538,37 @@ static METHODS: LazyLock<Vec<Method>> = LazyLock::new(|| {
             "Local and remote-tracking branches, compared with a parent branch.",
             hints = [("parent_ref", "string")]
         ),
+        // ── Git writes (dry_run defaults to true; runs the user's git) ──
+        Method {
+            name: "craie.branch_create",
+            api: "craie::git::branch_create",
+            access: Access::Write,
+            shape: Shape::Row,
+            summary: "Create a local branch from the current commit or a start point, and optionally switch to it (plan, or apply with dry_run false).",
+            defaults: || encode(BranchCreateParams::default()),
+            hints: &[("start_point", "string"), ("session_id", "string")],
+            required: &["name"],
+            call: |project, params, cancelled| {
+                let params: BranchCreateParams = decode(params)?;
+                crate::git::branch_create(&project.root(), params, cancelled)
+            },
+            check: |params| decode::<BranchCreateParams>(params).map(|_| ()),
+        },
+        Method {
+            name: "craie.commit",
+            api: "craie::git::commit",
+            access: Access::Write,
+            shape: Shape::Row,
+            summary: "Commit the listed files or folders, or all changes in the project when all is true; runs Git hooks and uses the configured author (plan, or apply with dry_run false).",
+            defaults: || encode(CommitParams::default()),
+            hints: &[("paths", "array<string>"), ("session_id", "string")],
+            required: &["message"],
+            call: |project, params, cancelled| {
+                let params: CommitParams = decode(params)?;
+                crate::git::commit(&project.root(), params, cancelled)
+            },
+            check: |params| decode::<CommitParams>(params).map(|_| ()),
+        },
         // ── Pull requests and issues (offline; format markdown renders the report) ──
         workflow!(
             "craie.pr_brief",
@@ -910,6 +942,8 @@ mod tests {
             "craie.issue_from_diff",
             "craie.issue_create",
             "craie.pr_create",
+            "craie.branch_create",
+            "craie.commit",
             "craie.status",
             "craie.reindex",
             "craie.replace_body",

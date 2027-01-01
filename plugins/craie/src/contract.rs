@@ -161,6 +161,14 @@ fn result_schema(method: &Method) -> Json {
             "type": "object",
             "description": "Registry status: idle_ms, projects (root, loaded, loading, users, idle_ms, embedding_endpoint, watching), loads, and evictions.",
         }),
+        "craie.branch_create" => json!({
+            "type": "object",
+            "description": "Branch report: branch, commit, start_point, switch, switched, created (false on a dry run) and dry_run.",
+        }),
+        "craie.commit" => json!({
+            "type": "object",
+            "description": "Commit report: commit (null on a dry run), branch, message, files, committed (false on a dry run) and dry_run.",
+        }),
         _ => match method.shape {
             Shape::Row => json!({
                 "description": "One CodeRadar row or report, exactly as the CodeRadar CLI prints it (stamped with schema_version where CodeRadar stamps it).",
@@ -199,7 +207,7 @@ pub fn try_generate() -> Result<Json, String> {
         },
         "access": {
             "read": "Runs concurrently with every other call on the project.",
-            "write": "Serialized per project with other writes and reindexes; never blocks reads.",
+            "write": "Serialized per project with other writes and reindexes; never blocks reads. Git writes run the user's git without reading input, stop on cancel, and are stopped after 60 s.",
             "reindex": "Serialized like write, on a tracked worker; reports progress (serve mode) and returns -32800 promptly when cancelled. A cancel before the worker acquires the write lock skips the build; once CodeRadar starts building (or computing embeddings), the background worker finishes and publishes atomically under its write lock and is joined within the shutdown budget.",
             "publish": "Can post outside the machine (GitHub filing through gh); takes no lock, so it blocks nothing. A cancel stops it before and while gh runs; if gh was already creating the issue or pull request, the call returns -32000 with data.kind FilingUnconfirmed because GitHub may already have it. Otherwise a cancel returns -32800 (Cancelled). Each gh call is bounded by [github] timeout_secs (default 60; 0 disables it).",
             "meta": "Touches no project.",
@@ -209,7 +217,7 @@ pub fn try_generate() -> Result<Json, String> {
             "-32602": "Invalid params, or CodeRadar's InvalidRequest (data.kind).",
             "-32603": "Internal error.",
             "-32000": "Any other CodeRadar error; data.kind names it (EngineError, RuntimeError, MissingDependency, ...).",
-            "-32800": "The call was cancelled (nothing was posted; an unconfirmed filing returns -32000 with data.kind FilingUnconfirmed).",
+            "-32800": "The call was cancelled (Cancelled). A filing cancelled before creating posted nothing; an unconfirmed filing returns -32000 with data.kind FilingUnconfirmed. A stopped Git command may have been interrupted mid-command.",
         },
         "methods": methods,
     }))

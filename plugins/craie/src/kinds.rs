@@ -636,6 +636,156 @@ fn run_filing(prepared: &Prepared, ctx: &mut Ctx) -> Result<Vec<(&'static str, J
     Ok(outputs(url, filing.created, filing.body, result))
 }
 
+fn prepare_branch_create(inputs: &Inputs) -> Result<Prepared, String> {
+    let mut prepared = Prepared::new(inputs, "craie.branch_create")?;
+    prepared
+        .set("name", text(inputs, "name")?)
+        .set("start_point", text(inputs, "start_point")?)
+        .set("switch", Some(flag(inputs, "switch")?.unwrap_or(true)))
+        .set("dry_run", Some(flag(inputs, "dry_run")?.unwrap_or(true)));
+    Ok(prepared)
+}
+
+fn prepare_commit(inputs: &Inputs) -> Result<Prepared, String> {
+    let mut prepared = Prepared::new(inputs, "craie.commit")?;
+    prepared
+        .set("message", text(inputs, "message")?)
+        .set("paths", names(inputs, "paths")?)
+        .set("all", Some(flag(inputs, "all")?.unwrap_or(false)))
+        .set("dry_run", Some(flag(inputs, "dry_run")?.unwrap_or(true)));
+    Ok(prepared)
+}
+
+/// A Git write error in plain words, for the node's status display.
+fn git_refusal(method: &str, message: &str) -> String {
+    let message = message.strip_prefix(method).and_then(|rest| rest.strip_prefix(": ")).unwrap_or(message);
+    let (kind, detail) = message.split_once(": ").unwrap_or(("", message));
+    match kind {
+        "InvalidRequest" | "BranchExists" | "SwitchRefused" => {
+            format!("Refused, nothing changed: {detail}")
+        }
+        "NothingToCommit" => format!("Nothing to commit: {detail}"),
+        "DetachedHead" | "MergeInProgress" | "RebaseInProgress" | "GitAuthorMissing" => {
+            format!("Not committed: {detail}")
+        }
+        "CommitRejected" => {
+            let detail = detail.strip_prefix("the commit was not made: ").unwrap_or(detail);
+            format!("Not committed: {detail}")
+        }
+        "Cancelled" => format!("Cancelled: {detail}"),
+        "GitTimeout" => format!("Timed out: {detail}"),
+        "GitUnavailable" => format!("Git unavailable: {detail}"),
+        "GitError" => format!("Git failed: {detail}"),
+        _ => message.to_string(),
+    }
+}
+
+fn short_commit(commit: &str) -> String {
+    commit.chars().take(7).collect()
+}
+
+fn run_branch_create(prepared: &Prepared, ctx: &mut Ctx) -> Result<Vec<(&'static str, Json)>, String> {
+    let empty = || {
+        vec![
+            ("branch", json!("")),
+            ("commit", json!("")),
+            ("switched", json!(false)),
+            ("created", json!(false)),
+            ("result", Json::Null),
+        ]
+    };
+    if prepared.root.is_none() {
+        no_root(ctx);
+        return Ok(empty());
+    }
+    let result = match prepared.call(ctx) {
+        Ok(result) => result,
+        Err(message) => {
+            status(ctx, git_refusal(prepared.method, &message));
+            return Err(message);
+        }
+    };
+    let branch = result["branch"].as_str().unwrap_or_default();
+    let commit = result["commit"].as_str().unwrap_or_default();
+    let short = short_commit(commit);
+    let switching = result["switch"] == json!(true);
+    let line = if result["dry_run"] == json!(true) {
+        if switching {
+            format!("Dry run: would create branch {branch} at {short} and switch to it")
+        } else {
+            format!("Dry run: would create branch {branch} at {short} without switching")
+        }
+    } else if result["switched"] == json!(true) {
+        format!("Created branch {branch} at {short} and switched to it")
+    } else {
+        format!("Created branch {branch} at {short} without switching")
+    };
+    status(ctx, line);
+    Ok(vec![
+        ("branch", json!(branch)),
+        ("commit", json!(commit)),
+        ("switched", result["switched"].clone()),
+        ("created", result["created"].clone()),
+        ("result", result),
+    ])
+}
+
+fn file_summary(files: &[String]) -> String {
+    let shown: Vec<&str> = files.iter().take(3).map(String::as_str).collect();
+    if files.len() > shown.len() {
+        format!("{} and {} more", shown.join(", "), files.len() - shown.len())
+    } else {
+        shown.join(", ")
+    }
+}
+
+fn run_commit(prepared: &Prepared, ctx: &mut Ctx) -> Result<Vec<(&'static str, Json)>, String> {
+    let empty = || {
+        vec![
+            ("commit", json!("")),
+            ("branch", json!("")),
+            ("files", json!([])),
+            ("committed", json!(false)),
+            ("result", Json::Null),
+        ]
+    };
+    if prepared.root.is_none() {
+        no_root(ctx);
+        return Ok(empty());
+    }
+    let result = match prepared.call(ctx) {
+        Ok(result) => result,
+        Err(message) => {
+            status(ctx, git_refusal(prepared.method, &message));
+            return Err(message);
+        }
+    };
+    let branch = result["branch"].as_str().unwrap_or_default();
+    let commit = result["commit"].as_str().unwrap_or_default();
+    let files: Vec<String> = result["files"]
+        .as_array()
+        .map(|items| items.iter().filter_map(Json::as_str).map(str::to_string).collect())
+        .unwrap_or_default();
+    let line = if result["dry_run"] == json!(true) {
+        format!("Dry run: would commit {} file(s) on {branch}: {}", files.len(), file_summary(&files))
+    } else {
+        format!(
+            "Committed {} on {branch}: {} file(s) ({})",
+            short_commit(commit),
+            files.len(),
+            file_summary(&files)
+        )
+    };
+    status(ctx, line);
+    Ok(vec![
+        ("commit", json!(commit)),
+        ("branch", json!(branch)),
+        ("files", json!(files)),
+        ("committed", result["committed"].clone()),
+        ("result", result),
+    ])
+}
+
 craie_kind!(
     ProjectNode,
     "craie.project",
@@ -723,6 +873,15 @@ craie_kind!(
     prepare_pr_create,
     run_filing
 );
+craie_kind!(
+    BranchCreateNode,
+    "craie.branch_create",
+    "craie.branch_create.json",
+    resident = false,
+    prepare_branch_create,
+    run_branch_create
+);
+craie_kind!(CommitNode, "craie.commit", "craie.commit.json", resident = false, prepare_commit, run_commit);
 
 weave_node::export!(
     ProjectNode,
@@ -742,10 +901,12 @@ weave_node::export!(
     IssueDraftNode,
     IssueCreateNode,
     PrCreateNode,
+    BranchCreateNode,
+    CommitNode,
 );
 
 /// The kind names, in manifest order.
-pub const KINDS: [&str; 17] = [
+pub const KINDS: [&str; 19] = [
     "craie.project",
     "craie.search",
     "craie.explore",
@@ -763,18 +924,22 @@ pub const KINDS: [&str; 17] = [
     "craie.issue_draft",
     "craie.issue_create",
     "craie.pr_create",
+    "craie.branch_create",
+    "craie.commit",
 ];
 
 /// The service loop's detach handler: a `craie.project` compute that
 /// reindexes runs detached, so the host stays responsive and the reindex
 /// streams progress and honours `cancel`. The PR and issue kinds read two
 /// whole revisions, which takes a while the first time, so they detach too; so
-/// does filing, which also waits for GitHub.
+/// does filing, which waits for GitHub, and the Git writes, which run hooks
+/// and can be cancelled.
 pub fn detach(kind: &str, inputs: &Inputs, state: Option<&str>) -> Option<DetachedJob> {
     let long = match kind {
         "craie.project" => text(inputs, "reindex").ok().flatten().is_some_and(|r| r != "none"),
         "craie.pr_brief" | "craie.pr_check" | "craie.issue_draft" => true,
         "craie.issue_create" | "craie.pr_create" => true,
+        "craie.branch_create" | "craie.commit" => true,
         _ => false,
     };
     if !long {
@@ -809,6 +974,8 @@ pub fn prepare(kind: &str, inputs: &Inputs) -> Result<Prepared, String> {
         "craie.issue_draft" => prepare_issue_draft(inputs),
         "craie.issue_create" => prepare_issue_create(inputs),
         "craie.pr_create" => prepare_pr_create(inputs),
+        "craie.branch_create" => prepare_branch_create(inputs),
+        "craie.commit" => prepare_commit(inputs),
         other => Err(format!("unknown craie kind {other}")),
     }
 }
@@ -1010,9 +1177,15 @@ mod tests {
         assert!(detach("craie.project", &inputs(json!({"reindex": "none"})), None).is_none());
         assert!(detach("craie.project", &inputs(json!({})), None).is_none());
         assert!(detach("craie.search", &inputs(json!({"reindex": "full"})), None).is_none());
-        for kind in
-            ["craie.pr_brief", "craie.pr_check", "craie.issue_draft", "craie.issue_create", "craie.pr_create"]
-        {
+        for kind in [
+            "craie.pr_brief",
+            "craie.pr_check",
+            "craie.issue_draft",
+            "craie.issue_create",
+            "craie.pr_create",
+            "craie.branch_create",
+            "craie.commit",
+        ] {
             assert!(detach(kind, &inputs(json!({})), None).is_some(), "{kind}");
         }
     }
@@ -1091,5 +1264,65 @@ mod tests {
             "{unconfirmed}"
         );
         assert_eq!(refusal("craie.pr_create", "odd"), "odd");
+    }
+
+    #[test]
+    fn git_nodes_build_their_calls() {
+        let p = prepare("craie.branch_create", &inputs(json!({"name": "feature"}))).unwrap();
+        assert_eq!(p.rpc_params(), json!({"name": "feature", "switch": true, "dry_run": true}));
+        let p = prepare(
+            "craie.branch_create",
+            &inputs(json!({"name": "feature", "start_point": "main", "switch": false, "dry_run": false})),
+        )
+        .unwrap();
+        assert_eq!(
+            p.rpc_params(),
+            json!({"name": "feature", "start_point": "main", "switch": false, "dry_run": false})
+        );
+        let p = prepare(
+            "craie.commit",
+            &inputs(json!({"message": "Fix it", "paths": "a.py, pkg/b.py", "dry_run": false})),
+        )
+        .unwrap();
+        assert_eq!(
+            p.rpc_params(),
+            json!({"message": "Fix it", "paths": ["a.py", "pkg/b.py"], "all": false, "dry_run": false})
+        );
+        let p = prepare("craie.commit", &inputs(json!({"message": "All of it", "all": true}))).unwrap();
+        assert_eq!(p.rpc_params(), json!({"message": "All of it", "all": true, "dry_run": true}));
+    }
+
+    #[test]
+    fn git_nodes_are_manual_and_their_refusals_are_plain() {
+        for kind in ["craie.branch_create", "craie.commit"] {
+            let decl = WEAVE_NODES.declarations().into_iter().find(|d| d["kind"] == kind).unwrap();
+            assert_eq!(decl["execution"], "threaded_manual", "{kind}");
+            let controls = decl["controls"].as_array().unwrap();
+            let dry_run = controls.iter().find(|c| c["name"] == "dry_run").expect("dry_run control");
+            assert_eq!(dry_run["default"], true, "{kind}");
+            let inputs = decl["ports"]["inputs"].as_array().unwrap();
+            assert!(inputs.iter().any(|p| p["name"] == "exec_in"), "{kind}: exec_in");
+        }
+        let exists = git_refusal(
+            "craie.branch_create",
+            "craie.branch_create: BranchExists: branch \"feature\" already exists",
+        );
+        assert!(
+            exists.starts_with("Refused, nothing changed:") && exists.contains("already exists"),
+            "{exists}"
+        );
+        let auth = git_refusal(
+            "craie.commit",
+            "craie.commit: GitAuthorMissing: no Git author is set; configure user.name and user.email",
+        );
+        assert!(auth.starts_with("Not committed:") && auth.contains("user.name"), "{auth}");
+        let rejected = git_refusal(
+            "craie.commit",
+            "craie.commit: CommitRejected: the commit was not made: hook says no",
+        );
+        assert_eq!(rejected, "Not committed: hook says no");
+        let nothing = git_refusal("craie.commit", "NothingToCommit: no changes");
+        assert_eq!(nothing, "Nothing to commit: no changes");
+        assert_eq!(git_refusal("craie.commit", "odd"), "odd");
     }
 }

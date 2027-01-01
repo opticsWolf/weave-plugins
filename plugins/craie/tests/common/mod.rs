@@ -381,6 +381,18 @@ pub struct ServeClient {
 
 impl ServeClient {
     pub fn start(root: &Path, state_dir: &Path, extra: &[&str], env: &[(&str, &str)]) -> ServeClient {
+        ServeClient::start_with_env_removed(root, state_dir, extra, env, &[])
+    }
+
+    /// [`ServeClient::start`] with extra environment variables removed from
+    /// the child, for tests that isolate or clear the user's Git settings.
+    pub fn start_with_env_removed(
+        root: &Path,
+        state_dir: &Path,
+        extra: &[&str],
+        env: &[(&str, &str)],
+        remove: &[&str],
+    ) -> ServeClient {
         let mut command = Command::new(env!("CARGO_BIN_EXE_craie"));
         command
             .arg("serve")
@@ -394,6 +406,9 @@ impl ServeClient {
             .stderr(Stdio::piped());
         for (key, value) in env {
             command.env(key, value);
+        }
+        for key in remove {
+            command.env_remove(key);
         }
         let mut child = command.spawn().expect("craie serve starts");
         let stdin = child.stdin.take();

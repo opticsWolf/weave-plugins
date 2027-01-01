@@ -17,11 +17,13 @@
 //! - [`kinds`]: the node kinds on `weave-declaration-2`;
 //! - [`contract`]: `contract/craie-rpc-1.json`, generated from the table;
 //! - [`workflow`]: the PR and issue reports, each with its project's own rules;
+//! - [`git`]: creating branches and committing through the user's Git;
 //! - [`embed`]: the optional embroider HTTP embedding lane;
 //! - [`serve`]: the standalone stdio JSON-RPC server.
 
 pub mod contract;
 pub mod embed;
+pub mod git;
 pub mod kinds;
 pub mod lease;
 pub mod registry;

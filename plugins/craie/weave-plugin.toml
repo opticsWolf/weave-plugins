@@ -62,4 +62,6 @@ nodes = [
   "craie.issue_draft",
   "craie.issue_create",
   "craie.pr_create",
+  "craie.branch_create",
+  "craie.commit",
 ]
