@@ -9,7 +9,7 @@
     "class": "Craie",
     "subclass": "Git",
     "summary": "Commit chosen files or everything in the repository, or preview it with a dry run.",
-    "description": "Commits only the files or folders you list, or everything in the project when All is on, using your configured Git author and running your Git hooks. Runs only when you trigger it. Dry run is on by default and changes nothing. Nothing is pushed or amended, and staged changes for other files stay staged.",
+    "description": "Commits only the files or folders you list, or everything in the project when All is on, using your configured Git author and running your Git hooks. Runs only when you trigger it. Dry run is on by default and changes nothing. Applying needs allow_write = true under [git] in the project's .coderadar.toml. Nothing is pushed or amended, and staged changes for other files stay staged.",
     "tags": [
       "craie",
       "code",

@@ -6,7 +6,8 @@
 //! Branches are CodeRadar's. Committing runs the user's `git`, because
 //! CodeRadar's commit does not run the repository's hooks or sign yet: inputs
 //! are fenced from Git options, and every call has a time limit, never reads
-//! from a terminal and can be cancelled.
+//! from a terminal and can be cancelled. Both follow the project's
+//! `[git].allow_write`.
 
 use std::ffi::OsString;
 use std::fs;
@@ -147,6 +148,13 @@ pub fn branch_create(
     }))
 }
 
+/// The refusal CodeRadar gives for a disabled Git write, worded as for a branch.
+fn git_write_disabled(operation: &str) -> String {
+    format!(
+        "GitWriteDisabled: {operation} is a Git write operation; set [git].allow_write = true to enable Git writes"
+    )
+}
+
 /// Commit the chosen paths, or all changes in the project when `all` is set.
 pub fn commit(root: &Path, params: CommitParams, cancelled: &dyn Fn() -> bool) -> Result<Json, String> {
     let CommitParams { message, paths, all, dry_run, session_id: _ } = params;
@@ -170,6 +178,14 @@ pub fn commit(root: &Path, params: CommitParams, cancelled: &dyn Fn() -> bool) -
                 .to_string())
         }
     };
+    // Read the project's own setting the way CodeRadar reads it for a branch,
+    // including an overlay config and a config that cannot be read. Applying
+    // is refused before anything is written or a hook can run; a dry run
+    // still plans.
+    let (config, _) = crate::embed::effective_config(root)?;
+    if !dry_run && !config.git.allow_write {
+        return Err(git_write_disabled("commit"));
+    }
     check_operation_in_progress(&git, root)?;
     let head = head_commit(&git)?;
     let branch = match current_branch(&git)? {

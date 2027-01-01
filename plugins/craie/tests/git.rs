@@ -132,6 +132,16 @@ fn write_file(path: &Path, text: &str) {
     std::fs::write(path, text).unwrap();
 }
 
+fn install_hook(root: &Path, script: &str) {
+    let hook = root.join(".git/hooks/pre-commit");
+    write_file(&hook, script);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+}
+
 #[test]
 fn branch_create_new_with_and_without_switch_and_start_point() {
     let Some(fixture) = configured() else { return };
@@ -485,6 +495,7 @@ fn commit_with_nothing_to_commit_says_so() {
 fn commit_without_author_says_so() {
     let Some(fixture) = git_fixture() else { return };
     let root = fixture.root();
+    write_file(&root.join(".coderadar.toml"), "[git]\nallow_write = true\n");
     write_file(&root.join("pkg/core.py"), "def changed():\n    return 1\n");
     let before = head_commit(&root);
     let empty_config = fixture.state_dir().join("empty.gitconfig");
@@ -653,6 +664,199 @@ fn dry_runs_change_nothing() {
     assert_eq!(std::fs::read(root.join("pkg/core.py")).unwrap(), before_core);
     assert_eq!(status(&root), before_status);
     assert!(!root.join(".git/hook-ran").exists());
+}
+
+#[test]
+fn commit_follows_the_projects_git_setting() {
+    let Some(fixture) = git_fixture() else { return };
+    let root = fixture.root();
+    write_file(&root.join(".coderadar.toml"), "[git]\nallow_write = false\n");
+    let project = open(&root);
+    let changed = "def blocked():\n    return 1\n";
+    write_file(&root.join("pkg/core.py"), changed);
+    write_file(&root.join("pkg/util.py"), "def staged():\n    return 2\n");
+    git(&root, &["add", "pkg/util.py"]);
+    install_hook(&root, "#!/bin/sh\necho ran > .git/hook-ran\nexit 0\n");
+    let head_before = head_commit(&root);
+    let index_before = index_bytes(&root);
+    let status_before = status(&root);
+
+    let error =
+        commit(&root, commit_params("Blocked", Some(&["pkg/core.py"]), false, false), &|| false).unwrap_err();
+    assert_eq!(error_kind(&error), "GitWriteDisabled", "{error}");
+    assert_eq!(
+        error,
+        "GitWriteDisabled: commit is a Git write operation; set [git].allow_write = true to enable Git writes"
+    );
+    let branch_error =
+        branch_create(&project, branch_params("blocked", None, true, false), &|| false).unwrap_err();
+    assert_eq!(error_kind(&branch_error), "GitWriteDisabled", "{branch_error}");
+    assert_eq!(
+        branch_error,
+        "GitWriteDisabled: branch create is a Git write operation; set [git].allow_write = true to enable Git writes"
+    );
+    assert_eq!(head_commit(&root), head_before);
+    assert_eq!(index_bytes(&root), index_before);
+    assert_eq!(status(&root), status_before);
+    assert_eq!(std::fs::read_to_string(root.join("pkg/core.py")).unwrap(), changed);
+    assert!(!root.join(".git/hook-ran").exists(), "a hook ran on a refused commit");
+
+    write_file(&root.join(".coderadar.toml"), "[git]\nallow_write = true\n");
+    let report =
+        commit(&root, commit_params("Allowed", Some(&["pkg/core.py"]), false, false), &|| false).unwrap();
+    assert_eq!(report["committed"], true);
+    assert_eq!(report["files"], json!(["pkg/core.py"]));
+    assert_ne!(head_commit(&root), head_before);
+    assert_eq!(std::fs::read_to_string(root.join("pkg/core.py")).unwrap(), changed);
+    assert!(root.join(".git/hook-ran").exists(), "the pre-commit hook did not run");
+}
+
+#[test]
+fn commit_without_a_config_file_refuses() {
+    let Some(fixture) = git_fixture() else { return };
+    let root = fixture.root();
+    assert!(!root.join(".coderadar.toml").exists());
+    write_file(&root.join("pkg/core.py"), "def no_config():\n    return 1\n");
+    let head_before = head_commit(&root);
+    let index_before = index_bytes(&root);
+    let status_before = status(&root);
+
+    let error = commit(&root, commit_params("No config", Some(&["pkg/core.py"]), false, false), &|| false)
+        .unwrap_err();
+    assert_eq!(error_kind(&error), "GitWriteDisabled", "{error}");
+    assert_eq!(head_commit(&root), head_before);
+    assert_eq!(index_bytes(&root), index_before);
+    assert_eq!(status(&root), status_before);
+
+    write_file(&root.join(".coderadar.toml"), "[git\n");
+    let status_broken = status(&root);
+    let error =
+        commit(&root, commit_params("Broken config", Some(&["pkg/core.py"]), false, false), &|| false)
+            .unwrap_err();
+    assert_eq!(error_kind(&error), "InvalidRequest", "{error}");
+    assert_eq!(head_commit(&root), head_before);
+    assert_eq!(index_bytes(&root), index_before);
+    assert_eq!(status(&root), status_broken);
+}
+
+#[test]
+fn commit_dry_run_works_with_git_writes_off() {
+    let Some(fixture) = git_fixture() else { return };
+    let root = fixture.root();
+    let changed = "def planned():\n    return 1\n";
+    write_file(&root.join("pkg/core.py"), changed);
+    install_hook(&root, "#!/bin/sh\necho ran > .git/hook-ran\nexit 1\n");
+    let head_before = head_commit(&root);
+    let index_before = index_bytes(&root);
+    let status_before = status(&root);
+
+    let report =
+        commit(&root, commit_params("Planned", Some(&["pkg/core.py"]), false, true), &|| false).unwrap();
+    assert_eq!(report["dry_run"], true);
+    assert_eq!(report["committed"], false);
+    assert_eq!(report["commit"], Json::Null);
+    assert_eq!(report["files"], json!(["pkg/core.py"]));
+    assert_eq!(head_commit(&root), head_before);
+    assert_eq!(index_bytes(&root), index_before);
+    assert_eq!(status(&root), status_before);
+    assert_eq!(std::fs::read_to_string(root.join("pkg/core.py")).unwrap(), changed);
+    assert!(!root.join(".git/hook-ran").exists());
+}
+
+#[test]
+fn commit_in_a_linked_worktree_follows_its_own_setting() {
+    let Some(fixture) = configured() else { return };
+    let main = fixture.root();
+    let main_branch = current_branch(&main);
+    let main_head = head_commit(&main);
+    let away = tempfile::tempdir().unwrap();
+    let linked = away.path().join("linked");
+    git(&main, &["worktree", "add", "-q", "-b", "agent", &linked.to_string_lossy()]);
+    let linked_root = core_indexer::engine::canonical_root(&linked);
+    write_file(&linked_root.join("pkg/core.py"), "def linked():\n    return 1\n");
+    let report =
+        commit(&linked_root, commit_params("Linked", Some(&["pkg/core.py"]), false, false), &|| false)
+            .unwrap();
+    assert_eq!(report["committed"], true);
+    assert_eq!(report["branch"], "agent");
+    assert_eq!(current_branch(&main), main_branch);
+    assert_eq!(head_commit(&main), main_head);
+    let linked_head = head_commit(&linked_root);
+    assert_ne!(linked_head, main_head);
+
+    // The linked worktree's own .coderadar.toml decides, not the main one's.
+    write_file(&linked_root.join(".coderadar.toml"), "[git]\nallow_write = false\n");
+    write_file(&linked_root.join("pkg/core.py"), "def linked_blocked():\n    return 2\n");
+    let index_before = index_bytes(&linked_root);
+    let status_before = status(&linked_root);
+    let error =
+        commit(&linked_root, commit_params("Blocked", Some(&["pkg/core.py"]), false, false), &|| false)
+            .unwrap_err();
+    assert_eq!(error_kind(&error), "GitWriteDisabled", "{error}");
+    assert_eq!(head_commit(&linked_root), linked_head);
+    assert_eq!(index_bytes(&linked_root), index_before);
+    assert_eq!(status(&linked_root), status_before);
+}
+
+#[test]
+fn commit_refusal_reaches_rpc_and_node() {
+    let Some(fixture) = git_fixture() else { return };
+    let root = fixture.root();
+    let root_text = fixture.root_text();
+    write_file(&root.join("pkg/core.py"), "def rpc_blocked():\n    return 1\n");
+    let head_before = head_commit(&root);
+    let index_before = index_bytes(&root);
+    let status_before = status(&root);
+    let refused = "GitWriteDisabled: commit is a Git write operation; set [git].allow_write = true to enable Git writes";
+
+    let mut client = ServeClient::start(&root, &fixture.state_dir(), &[], &[]);
+    let error = client
+        .call(
+            "craie.commit",
+            json!({"root": root_text, "message": "Blocked", "paths": ["pkg/core.py"], "dry_run": false}),
+        )
+        .unwrap_err();
+    assert_eq!(error["code"], CODERADAR_ERROR, "{error}");
+    assert_eq!(error["data"]["kind"], "GitWriteDisabled", "{error}");
+    assert_eq!(error["message"].as_str(), Some(refused), "{error}");
+    assert!(client.finish().success());
+    assert_eq!(head_commit(&root), head_before);
+    assert_eq!(index_bytes(&root), index_before);
+    assert_eq!(status(&root), status_before);
+
+    let Some(nodes_fixture) = git_fixture() else { return };
+    let nodes_root = nodes_fixture.root();
+    let nodes_root_text = nodes_fixture.root_text();
+    write_file(&nodes_root.join("pkg/core.py"), "def node_blocked():\n    return 1\n");
+    let nodes_head = head_commit(&nodes_root);
+    let nodes_index = index_bytes(&nodes_root);
+    let nodes_status = status(&nodes_root);
+    let mut node = NodeClient::start(&nodes_fixture.state_dir(), &[]);
+    let mut progress = Vec::new();
+    let result = node.compute(
+        "craie.commit",
+        1,
+        json!({"root": nodes_root_text, "message": "Blocked", "paths": "pkg/core.py", "dry_run": false}),
+        &mut progress,
+    );
+    let error = result.expect_err("commit must be refused");
+    assert!(error.contains(refused), "{error}");
+    let status_text = node
+        .displays
+        .iter()
+        .rev()
+        .find(|(name, _)| name == "status")
+        .and_then(|(_, value)| value.as_str())
+        .unwrap_or_default()
+        .to_string();
+    assert_eq!(
+        status_text,
+        "Refused, nothing changed: commit is a Git write operation; set [git].allow_write = true to enable Git writes"
+    );
+    assert_eq!(head_commit(&nodes_root), nodes_head);
+    assert_eq!(index_bytes(&nodes_root), nodes_index);
+    assert_eq!(status(&nodes_root), nodes_status);
+    assert!(node.finish().success());
 }
 
 #[test]

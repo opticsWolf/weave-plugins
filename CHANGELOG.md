@@ -9,13 +9,14 @@ described in `RELEASING.md`.
 
 - New Create Branch and Commit nodes and `craie.branch_create` and `craie.commit`
   RPC methods. Both start with a dry run and change nothing until told to
-  apply. Create Branch uses CodeRadar, so the project's `.coderadar.toml` has to
-  allow it with `allow_write = true` under `[git]`. It refuses an existing
-  branch, and never discards changes when switching. Commit takes explicit
-  files or folders, or `all: true`, commits only those paths, keeps other staged
-  changes staged, runs Git hooks, and uses the configured Git author. Commit
-  waits up to 10 minutes for hooks and refuses during a merge, rebase,
-  cherry-pick or revert. Nothing is pushed.
+  apply. Create Branch uses CodeRadar, and both it and Commit write only where
+  the project's `.coderadar.toml` allows it with `allow_write = true` under
+  `[git]`; without that, applying is refused and a dry run still works. Create
+  Branch refuses an existing branch, and never discards changes when
+  switching. Commit takes explicit files or folders, or `all: true`, commits
+  only those paths, keeps other staged changes staged, runs Git hooks, and uses
+  the configured Git author. Commit waits up to 10 minutes for hooks and
+  refuses during a merge, rebase, cherry-pick or revert. Nothing is pushed.
 
 ### Craie, Bobine and Brocart
 

@@ -9,7 +9,7 @@
     "class": "Craie",
     "subclass": "Git",
     "summary": "Create a local branch, optionally switch to it, or preview it with a dry run.",
-    "description": "Creates a local Git branch from the current commit or a start point, and switches to it unless switching is turned off. Runs only when you trigger it. Dry run is on by default and changes nothing. An existing branch is refused, never reset, and a switch never discards local changes. Nothing is pushed or amended.",
+    "description": "Creates a local Git branch from the current commit or a start point, and switches to it unless switching is turned off. Runs only when you trigger it. Dry run is on by default and changes nothing. Applying needs allow_write = true under [git] in the project's .coderadar.toml. An existing branch is refused, never reset, and a switch never discards local changes. Nothing is pushed or amended.",
     "tags": [
       "craie",
       "code",

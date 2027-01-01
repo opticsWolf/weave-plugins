@@ -168,21 +168,26 @@ with a dry run, which shows what would happen and changes nothing; pass
 `"dry_run": false` or turn **Dry run** off to apply. They never push, amend or
 force anything, and never discard local changes.
 
-Create Branch uses CodeRadar, which changes branches only where the project's
-`.coderadar.toml` allows it:
+Both change the repository only where the project's `.coderadar.toml` allows
+it:
 
 ```toml
 [git]
 allow_write = true
 ```
 
-It takes `name` and optionally `start_point` (empty uses the current commit)
-and `switch` (true by default). An existing branch is an error and is never
-reset. A switch takes your local changes along. When it would overwrite one of
-them, or a merge or rebase is unfinished, it is refused and no branch is made.
+Without that setting, applying is refused with `GitWriteDisabled` before
+anything changes or a hook runs; a dry run still works.
 
-Commit runs your own `git`, so your hooks run too. It takes `message` and either `paths` (files or folders, including new and
-deleted files) or `all: true`; giving neither, or both, is an error. Paths must
+Create Branch uses CodeRadar. It takes `name` and optionally `start_point`
+(empty uses the current commit) and `switch` (true by default). An existing
+branch is an error and is never reset. A switch takes your local changes
+along. When it would overwrite one of them, or a merge or rebase is unfinished,
+it is refused and no branch is made.
+
+Commit runs your own `git`, so your hooks run too. It takes `message` and
+either `paths` (files or folders, including new and deleted files) or
+`all: true`; giving neither, or both, is an error. Paths must
 be inside the project root, and ignored files are not added. Only the selected
 paths are committed: other changes already staged for other files stay staged.
 A detached HEAD, a merge, rebase, cherry-pick or revert in progress, and

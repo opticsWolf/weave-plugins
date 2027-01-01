@@ -1331,6 +1331,15 @@ mod tests {
         assert_eq!(rejected, "Not committed: hook says no");
         let nothing = git_refusal("craie.commit", "NothingToCommit: no changes");
         assert_eq!(nothing, "Nothing to commit: no changes");
+        let disabled = git_refusal(
+            "craie.commit",
+            "craie.commit: GitWriteDisabled: commit is a Git write operation; set [git].allow_write = true to enable Git writes",
+        );
+        assert!(
+            disabled.starts_with("Refused, nothing changed:")
+                && disabled.contains("[git].allow_write = true"),
+            "{disabled}"
+        );
         assert_eq!(git_refusal("craie.commit", "odd"), "odd");
     }
 }
