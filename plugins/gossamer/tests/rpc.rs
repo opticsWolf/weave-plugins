@@ -105,6 +105,9 @@ fn handle_connection(
     handler: &(dyn Fn(&str) -> Reply + Send + Sync),
     seen: &Mutex<Vec<String>>,
 ) {
+    // Windows and macOS hand the listener's non-blocking mode on; without this a
+    // request that arrives a moment later reads as empty and is answered 404.
+    let _ = stream.set_nonblocking(false);
     let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
     let mut raw = Vec::new();
     let mut buffer = [0u8; 2048];

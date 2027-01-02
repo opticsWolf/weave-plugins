@@ -163,6 +163,9 @@ fn handle_connection(
     handler: &(dyn Fn(&str) -> Reply + Send + Sync),
     seen: &Mutex<Vec<String>>,
 ) {
+    // Windows and macOS hand the listener's non-blocking mode on; without this a
+    // request that arrives a moment later reads as empty and is answered 404.
+    let _ = stream.set_nonblocking(false);
     let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
     let mut raw = Vec::new();
     let mut buffer = [0u8; 2048];
@@ -310,10 +313,15 @@ fn paper_records_have_stable_valid_file_names_and_normalised_identities() {
     let list = root.path().join("list.json");
     let saved = root.path().join("papers").join("one.pdf");
     assert_eq!(gossamer_plugin::papers::stored_file_path(&list, &saved), "papers/one.pdf");
-    let outside = tempfile::tempdir().expect("outside").path().join("other.pdf");
+    // Outside the list's folder the full path is stored, without links in it.
+    let outside = tempfile::tempdir().expect("outside");
+    let other = outside.path().join("other.pdf");
+    std::fs::write(&other, b"%PDF-1.4\n").expect("other");
+    let stored = PathBuf::from(gossamer_plugin::papers::stored_file_path(&list, &other));
+    assert!(stored.is_absolute(), "{stored:?}");
     assert_eq!(
-        gossamer_plugin::papers::stored_file_path(&list, &outside),
-        gossamer_plugin::papers::absolute_path(&outside.to_string_lossy()).to_string_lossy()
+        std::fs::canonicalize(&stored).expect("stored"),
+        std::fs::canonicalize(&other).expect("other")
     );
 }
 
@@ -1011,7 +1019,12 @@ fn paper_list_download_file_wireup_stores_relative_files_and_skips_second_run() 
     assert_eq!(papers[0]["file"], "papers/2024 - Doe - Workflow Paper.pdf");
     let resolved = papers[0]["resolved_file"].as_str().expect("resolved file").to_string();
     assert!(Path::new(&resolved).is_absolute(), "{resolved}");
-    assert_eq!(Path::new(&resolved), saved.as_path(), "{resolved}");
+    // The same file; the temp folder itself may be reached through a link.
+    assert_eq!(
+        std::fs::canonicalize(&resolved).expect("resolved file"),
+        std::fs::canonicalize(&saved).expect("saved file"),
+        "{resolved}"
+    );
     let (result, _) =
         run_node(&state, "gossamer.export_bibtex", vec![("records", Value::Json(papers.clone()))], json!({}));
     let bib = result.expect("export list papers");

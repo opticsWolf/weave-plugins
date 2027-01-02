@@ -183,12 +183,15 @@ fn normalise_absolute(path: &Path) -> PathBuf {
     } else {
         std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")).join(path)
     };
-    if let Ok(canonical) = std::fs::canonicalize(&absolute) {
-        return strip_verbatim(canonical);
-    }
-    if let (Some(parent), Some(name)) = (absolute.parent(), absolute.file_name()) {
-        if let Ok(canonical) = std::fs::canonicalize(parent) {
-            return strip_verbatim(canonical).join(name);
+    // A folder can have two names (a link, a Windows short name). Resolve the
+    // part that exists and keep the rest, so both names give the same path.
+    for existing in absolute.ancestors() {
+        if let Ok(canonical) = std::fs::canonicalize(existing) {
+            let canonical = strip_verbatim(canonical);
+            return match absolute.strip_prefix(existing) {
+                Ok(rest) if !rest.as_os_str().is_empty() => canonical.join(rest),
+                _ => canonical,
+            };
         }
     }
     absolute
