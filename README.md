@@ -16,6 +16,7 @@
   <a href="plugins/embroider"><img src="assets/brand/embroider/embroider-icon.svg" alt="Embroider" title="Embroider" width="72"></a>
   <a href="plugins/bobine"><img src="assets/brand/bobine/bobine-icon.svg" alt="Bobine" title="Bobine" width="72"></a>
   <a href="plugins/brocart"><img src="assets/brand/brocart/brocart-icon.svg" alt="Brocart" title="Brocart" width="72"></a>
+  <a href="plugins/gossamer"><img src="assets/brand/gossamer/gossamer-icon.svg" alt="Gossamer" title="Gossamer" width="72"></a>
 </p>
 
 Weave's own plugin sets, in one Cargo workspace (plan D10 / §10.1): **Craie**
@@ -38,7 +39,7 @@ clients outside Weave.
 | Embroider | `plugins/embroider/` | `embroider-plugin` | `embroider` | `opticswolf/embroider` | `embroider --listen <addr>` | `embroider` =0.17.2 (`runtime`) |
 | Bobine | `plugins/bobine/` | `bobine-plugin` | `bobine-plugin` | `opticswolf/bobine` | `bobine-plugin --listen <addr>` | `bobine` =0.13.2 |
 | Brocart | `plugins/brocart/` | `brocart-plugin` | `brocart` | `opticswolf/brocart` | `brocart --listen <addr>` | `okfgraph` =0.21.5 (`server`, `http-embed`; no `ort`) |
-| Gossamer | `plugins/gossamer/` | `gossamer-plugin` | `gossamer-plugin` | `opticswolf/gossamer` | `gossamer-plugin serve` | `gossamer-web` 0.14 (temporary local Git rev until 0.15) |
+| Gossamer | `plugins/gossamer/` | `gossamer-plugin` | `gossamer-plugin` | `opticswolf/gossamer` | `gossamer-plugin serve` | `gossamer-web` 0.15 |
 
 The bobine binary is named `bobine-plugin` so it does not collide with the
 `bobine` conversion crate; the embroider package is `embroider-plugin`

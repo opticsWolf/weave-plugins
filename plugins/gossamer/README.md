@@ -1,3 +1,8 @@
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../../assets/brand/gossamer/gossamer-lockup-dark.svg">
+  <img src="../../assets/brand/gossamer/gossamer-lockup-light.svg" alt="Gossamer" height="110">
+</picture>
+
 # Gossamer (`opticswolf/gossamer`)
 
 [![Release](https://img.shields.io/github/v/release/opticsWolf/weave-plugins?filter=gossamer-v*&label=release&labelColor=1A1330&color=4B2FE0)](https://github.com/opticsWolf/weave-plugins/releases?q=gossamer-v)
