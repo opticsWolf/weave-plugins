@@ -407,9 +407,11 @@ fn check_operation_in_progress(git: &Git, root: &Path) -> Result<(), String> {
     Ok(())
 }
 
+/// Git makes an author up from the user and computer name where the computer
+/// has a full name, as on many Macs. Only one that was set counts here.
 fn check_author(git: &Git) -> Result<(), String> {
     for variable in ["GIT_AUTHOR_IDENT", "GIT_COMMITTER_IDENT"] {
-        let args = os_args(&["var", variable]);
+        let args = os_args(&["-c", "user.useConfigOnly=true", "var", variable]);
         let out = git.run("var", &args, &[])?;
         if !out.success {
             return Err(
