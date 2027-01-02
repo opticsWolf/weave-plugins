@@ -33,8 +33,8 @@ The four M8 plugin tags (`craie-v0.1.0`, `embroider-v0.2.0`, `bobine-v0.2.0`,
 follow-up patch on `main` that supersedes `brocart-v0.1.0` and
 `brocart-v0.1.1`; neither has release archives, and both tags stay on their
 original commits and are never moved. `craie-v0.3.0` has no release archives
-either: it was tagged before CI on `main` was green, and 0.3.1 is the same
-plugin.
+either: it was tagged before CI on `main` was green. 0.3.1 also fixes the
+check for a missing Git author.
 Craie, Embroider and
 Bobine keep `weave-plugin 1.2` manifests, which `weave-plugin 1.3` hosts load;
 Brocart's manifest opts into format `weave-plugin 1.3` for its `[[port_type]]`
