@@ -1,0 +1,138 @@
+{
+  "format": "weave-declaration-2",
+  "kind": "gossamer.web_search",
+  "module": "gossamer-plugin",
+  "language": "rust",
+  "provider": "process",
+  "meta": {
+    "name": "Web Search",
+    "class": "Gossamer",
+    "subclass": "Web",
+    "summary": "Search the web and return the matching pages and the first address.",
+    "description": "Searches the web and returns the matching pages (address, title and snippet) and the first address. Runs only when you trigger it.",
+    "tags": [
+      "gossamer",
+      "web",
+      "search"
+    ],
+    "aliases": [
+      "web_search",
+      "search_web",
+      "gossamer_web_search"
+    ],
+    "icon": "search",
+    "title": "Web Search",
+    "version": 1
+  },
+  "execution": "threaded_manual",
+  "effects": {
+    "reads": [
+      "fs"
+    ],
+    "writes": [],
+    "net": true,
+    "deterministic": false,
+    "cost": "moderate"
+  },
+  "capabilities": [
+    "fs",
+    "net",
+    "threads"
+  ],
+  "ports": {
+    "inputs": [
+      {
+        "name": "exec_in",
+        "type": "exec",
+        "required": false,
+        "shape_hint": "a trigger",
+        "description": "Wire a trigger here to run the node."
+      },
+      {
+        "name": "query",
+        "type": "string",
+        "shape_hint": "the search words",
+        "description": "What to search for. Required.",
+        "fallback": "control:query"
+      },
+      {
+        "name": "engine",
+        "type": "string",
+        "shape_hint": "a search engine name",
+        "description": "Search engine to use. Empty uses DuckDuckGo; other engines need their own keys in the plugin's gossamer.json.",
+        "fallback": "control:engine"
+      },
+      {
+        "name": "max_results",
+        "type": "int",
+        "shape_hint": "a whole number from 0 to 100",
+        "description": "Most results to return.",
+        "fallback": "control:max_results"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "results",
+        "type": "list",
+        "description": "The matching pages, best first, each with address, title and snippet."
+      },
+      {
+        "name": "first_url",
+        "type": "string",
+        "description": "The first result's address, or empty when there were no results."
+      }
+    ]
+  },
+  "controls": [
+    {
+      "kind": "text",
+      "name": "query",
+      "label": "Query",
+      "description": "What to search for.",
+      "role": "BIDIRECTIONAL",
+      "datatype": "string",
+      "default": "",
+      "debounce_ms": 300
+    },
+    {
+      "kind": "text",
+      "name": "engine",
+      "label": "Engine",
+      "description": "Search engine to use. Empty uses DuckDuckGo; other engines need their own keys in the plugin's gossamer.json.",
+      "role": "BIDIRECTIONAL",
+      "datatype": "string",
+      "default": "",
+      "debounce_ms": 300
+    },
+    {
+      "kind": "int",
+      "name": "max_results",
+      "label": "Number of results",
+      "description": "Most results to return.",
+      "role": "BIDIRECTIONAL",
+      "datatype": "int",
+      "default": 5,
+      "minimum": 0,
+      "maximum": 100,
+      "step": 1,
+      "debounce_ms": 0
+    },
+    {
+      "kind": "separator"
+    },
+    {
+      "kind": "display",
+      "name": "status",
+      "label": "Status",
+      "description": "How many results came back, or why the search failed.",
+      "role": "DISPLAY",
+      "datatype": "string",
+      "persisted": false,
+      "default": "—"
+    }
+  ],
+  "examples": [],
+  "state": {
+    "api": 1
+  }
+}

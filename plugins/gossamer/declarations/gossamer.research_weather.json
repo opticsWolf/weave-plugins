@@ -1,0 +1,149 @@
+{
+  "format": "weave-declaration-2",
+  "kind": "gossamer.research_weather",
+  "module": "gossamer-plugin",
+  "language": "rust",
+  "provider": "process",
+  "meta": {
+    "name": "Weather and Places",
+    "class": "Gossamer",
+    "subclass": "Places",
+    "summary": "Search places, weather and map features through a chosen source.",
+    "description": "Searches one weather or places source and returns its records. Choose the provider from the dropdown. The choices come from the library's source catalogue: Open-Meteo; Overpass.",
+    "tags": [
+      "gossamer",
+      "research",
+      "geo"
+    ],
+    "aliases": [
+      "geo",
+      "research"
+    ],
+    "icon": "compass",
+    "title": "Weather and Places",
+    "version": 1
+  },
+  "execution": "threaded_manual",
+  "effects": {
+    "reads": [
+      "fs"
+    ],
+    "writes": [],
+    "net": true,
+    "deterministic": false,
+    "cost": "moderate"
+  },
+  "capabilities": [
+    "fs",
+    "net",
+    "threads"
+  ],
+  "ports": {
+    "inputs": [
+      {
+        "name": "exec_in",
+        "type": "exec",
+        "required": false,
+        "shape_hint": "a trigger",
+        "description": "Wire a trigger here to run the node."
+      },
+      {
+        "name": "query",
+        "type": "string",
+        "shape_hint": "the search text or provider-specific query",
+        "description": "What to search for: text, or the provider's own form such as a citation, dataset, symbol or patent number. May be blank when at least one provider option is set.",
+        "fallback": "control:query"
+      },
+      {
+        "name": "provider",
+        "type": "string",
+        "shape_hint": "one of the listed provider ids",
+        "description": "The source to search: Open-Meteo; Overpass.",
+        "fallback": "control:provider"
+      },
+      {
+        "name": "max_results",
+        "type": "int",
+        "shape_hint": "a whole number from 0 to 100",
+        "description": "Most records to return.",
+        "fallback": "control:max_results"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "records",
+        "type": "list",
+        "description": "The records the chosen source returned, as JSON objects."
+      },
+      {
+        "name": "failures",
+        "type": "list",
+        "description": "One entry per failed search with provider, name, kind, message and any missing key names; empty when the search worked."
+      }
+    ]
+  },
+  "controls": [
+    {
+      "kind": "text",
+      "name": "query",
+      "label": "Query",
+      "description": "What to search for: text, or the provider's own form such as a citation, dataset, symbol or patent number. May be blank when at least one provider option is set.",
+      "role": "BIDIRECTIONAL",
+      "datatype": "string",
+      "default": "",
+      "debounce_ms": 300
+    },
+    {
+      "kind": "choice",
+      "name": "provider",
+      "label": "Provider",
+      "description": "The source to search. Defaults to Open-Meteo. Each choice's help names the key it needs.",
+      "role": "BIDIRECTIONAL",
+      "datatype": "string",
+      "default": "open-meteo",
+      "options": [
+        {
+          "value": "open-meteo",
+          "label": "Open-Meteo",
+          "doc": "Place name and coordinate lookup via Open-Meteo geocoding. No key needed."
+        },
+        {
+          "value": "overpass",
+          "label": "Overpass",
+          "doc": "OpenStreetMap features queried with Overpass QL. No key needed."
+        }
+      ],
+      "debounce_ms": 0
+    },
+    {
+      "kind": "int",
+      "name": "max_results",
+      "label": "Number of records",
+      "description": "Most records to return.",
+      "role": "BIDIRECTIONAL",
+      "datatype": "int",
+      "default": 5,
+      "minimum": 0,
+      "maximum": 100,
+      "step": 1,
+      "debounce_ms": 0
+    },
+    {
+      "kind": "separator"
+    },
+    {
+      "kind": "display",
+      "name": "status",
+      "label": "Status",
+      "description": "How many records came back, or which source failed and why (including a missing key name).",
+      "role": "DISPLAY",
+      "datatype": "string",
+      "persisted": false,
+      "default": "—"
+    }
+  ],
+  "examples": [],
+  "state": {
+    "api": 1
+  }
+}

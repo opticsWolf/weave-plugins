@@ -1,0 +1,161 @@
+{
+  "format": "weave-declaration-2",
+  "kind": "gossamer.paper_list",
+  "module": "gossamer-plugin",
+  "language": "rust",
+  "provider": "process",
+  "meta": {
+    "name": "Paper List",
+    "class": "Gossamer",
+    "subclass": "Papers",
+    "summary": "Keep a readable JSON list of papers without duplicates.",
+    "description": "Reads a readable .json paper list, or adds paper records from Scholarly Research or another node. Papers are deduplicated by DOI in any spelling, by arXiv number in any version, or by normalised title, year and first author. Existing entries only gain empty fields; user fields and unknown fields stay. Writes safely beside the file and guards against concurrent runs. Runs only when you trigger it.",
+    "tags": [
+      "gossamer",
+      "paper",
+      "list",
+      "library",
+      "json"
+    ],
+    "aliases": [
+      "paper_list",
+      "library",
+      "reading_list",
+      "gossamer_paper_list"
+    ],
+    "icon": "list",
+    "title": "Paper List",
+    "version": 1
+  },
+  "execution": "threaded_manual",
+  "effects": {
+    "reads": [
+      "fs"
+    ],
+    "writes": [
+      "fs"
+    ],
+    "net": false,
+    "deterministic": false,
+    "cost": "moderate"
+  },
+  "capabilities": [
+    "fs",
+    "threads"
+  ],
+  "ports": {
+    "inputs": [
+      {
+        "name": "exec_in",
+        "type": "exec",
+        "required": false,
+        "shape_hint": "a trigger",
+        "description": "Wire a trigger here to run the node."
+      },
+      {
+        "name": "records",
+        "type": "list",
+        "shape_hint": "a paper record or a list of paper records",
+        "description": "Optional: a record or list from Scholarly Research or another node to add. Without records the list file is only read."
+      },
+      {
+        "name": "paper_list_file",
+        "type": "filepath",
+        "shape_hint": "a .json paper list file",
+        "description": "The paper list file to read or create. Required.",
+        "fallback": "control:paper_list_file"
+      },
+      {
+        "name": "tag",
+        "type": "string",
+        "shape_hint": "an optional tag",
+        "description": "Optional tag added to newly added papers only; existing papers keep their tags.",
+        "fallback": "control:tag"
+      },
+      {
+        "name": "note",
+        "type": "string",
+        "shape_hint": "an optional note",
+        "description": "Optional note added to newly added papers that have no note yet.",
+        "fallback": "control:note"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "papers",
+        "type": "list",
+        "description": "All papers in the list as JSON records; a stored PDF that is missing is marked missing without being removed."
+      },
+      {
+        "name": "added",
+        "type": "list",
+        "description": "The papers newly added by this run."
+      },
+      {
+        "name": "list_file",
+        "type": "filepath",
+        "description": "The paper list file's path."
+      },
+      {
+        "name": "number",
+        "type": "int",
+        "description": "How many papers the list contains."
+      }
+    ]
+  },
+  "controls": [
+    {
+      "kind": "path",
+      "name": "paper_list_file",
+      "label": "Paper list file",
+      "description": "The .json paper list to read or create. Required.",
+      "role": "BIDIRECTIONAL",
+      "datatype": "filepath",
+      "default": "",
+      "mode": "save_file",
+      "debounce_ms": 300,
+      "filters": [
+        "Paper list (*.json)",
+        "All Files (*)"
+      ]
+    },
+    {
+      "kind": "text",
+      "name": "tag",
+      "label": "Tag",
+      "description": "Optional tag added to newly added papers only.",
+      "role": "BIDIRECTIONAL",
+      "datatype": "string",
+      "default": "",
+      "debounce_ms": 300
+    },
+    {
+      "kind": "text",
+      "name": "note",
+      "label": "Note",
+      "description": "Optional note added to newly added papers that have no note yet.",
+      "role": "BIDIRECTIONAL",
+      "datatype": "string",
+      "default": "",
+      "debounce_ms": 300,
+      "multiline": true
+    },
+    {
+      "kind": "separator"
+    },
+    {
+      "kind": "display",
+      "name": "status",
+      "label": "Status",
+      "description": "How many papers the list holds, how many were added, or why the file was refused.",
+      "role": "DISPLAY",
+      "datatype": "string",
+      "persisted": false,
+      "default": "—"
+    }
+  ],
+  "examples": [],
+  "state": {
+    "api": 1
+  }
+}

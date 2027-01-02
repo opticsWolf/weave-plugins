@@ -1,0 +1,134 @@
+{
+  "format": "weave-declaration-2",
+  "kind": "gossamer.export_bibtex",
+  "module": "gossamer-plugin",
+  "language": "rust",
+  "provider": "process",
+  "meta": {
+    "name": "Export BibTeX",
+    "class": "Gossamer",
+    "subclass": "Papers",
+    "summary": "Export records or a paper list as BibTeX, offline.",
+    "description": "Formats paper records or Paper List papers as BibTeX with the Gossamer library's citation tool, offline. The text is returned and is optionally saved to a file; an existing file is only overwritten when it was written by Export BibTeX or overwriting is turned on. Runs only when you trigger it.",
+    "tags": [
+      "gossamer",
+      "paper",
+      "bibtex",
+      "citation",
+      "export"
+    ],
+    "aliases": [
+      "export_bibtex",
+      "bibtex",
+      "export_bibliography",
+      "gossamer_export_bibtex"
+    ],
+    "icon": "file-text",
+    "title": "Export BibTeX",
+    "version": 1
+  },
+  "execution": "threaded_manual",
+  "effects": {
+    "reads": [
+      "fs"
+    ],
+    "writes": [
+      "fs"
+    ],
+    "net": false,
+    "deterministic": false,
+    "cost": "moderate"
+  },
+  "capabilities": [
+    "fs",
+    "threads"
+  ],
+  "ports": {
+    "inputs": [
+      {
+        "name": "exec_in",
+        "type": "exec",
+        "required": false,
+        "shape_hint": "a trigger",
+        "description": "Wire a trigger here to run the node."
+      },
+      {
+        "name": "records",
+        "type": "list",
+        "shape_hint": "paper records or Paper List papers",
+        "description": "The records or Paper List papers to export as BibTeX. Required."
+      },
+      {
+        "name": "save_file",
+        "type": "filepath",
+        "shape_hint": "an optional .bib file to save",
+        "description": "Optional: where to save the BibTeX. Leave empty to return the text only.",
+        "fallback": "control:save_file"
+      },
+      {
+        "name": "allow_overwrite",
+        "type": "bool",
+        "shape_hint": "true or false",
+        "description": "Allow replacing an existing file that was not written by Export BibTeX. Off by default.",
+        "fallback": "control:allow_overwrite"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "text",
+        "type": "string",
+        "description": "The BibTeX text from the library's citation tool."
+      },
+      {
+        "name": "file",
+        "type": "filepath",
+        "description": "Where the BibTeX was saved, or empty when no file was saved."
+      }
+    ]
+  },
+  "controls": [
+    {
+      "kind": "path",
+      "name": "save_file",
+      "label": "Save file",
+      "description": "Optional: where to save the BibTeX. Leave empty to return the text only.",
+      "role": "BIDIRECTIONAL",
+      "datatype": "filepath",
+      "default": "",
+      "mode": "save_file",
+      "debounce_ms": 300,
+      "filters": [
+        "BibTeX (*.bib)",
+        "All Files (*)"
+      ]
+    },
+    {
+      "kind": "bool",
+      "name": "allow_overwrite",
+      "label": "Overwrite existing file",
+      "description": "Allow replacing an existing file that was not written by Export BibTeX. Off by default.",
+      "role": "BIDIRECTIONAL",
+      "datatype": "bool",
+      "default": false,
+      "text": "Overwrite existing file",
+      "debounce_ms": 0
+    },
+    {
+      "kind": "separator"
+    },
+    {
+      "kind": "display",
+      "name": "status",
+      "label": "Status",
+      "description": "How many records were exported and where the BibTeX was saved, or why it was refused.",
+      "role": "DISPLAY",
+      "datatype": "string",
+      "persisted": false,
+      "default": "—"
+    }
+  ],
+  "examples": [],
+  "state": {
+    "api": 1
+  }
+}

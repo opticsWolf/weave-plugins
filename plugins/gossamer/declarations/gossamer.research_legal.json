@@ -1,0 +1,337 @@
+{
+  "format": "weave-declaration-2",
+  "kind": "gossamer.research_legal",
+  "module": "gossamer-plugin",
+  "language": "rust",
+  "provider": "process",
+  "meta": {
+    "name": "Legal Research",
+    "class": "Gossamer",
+    "subclass": "Legal",
+    "summary": "Search case law, regulations and government publications through a chosen source.",
+    "description": "Searches one legal source and returns its records. Choose the provider from the dropdown. The choices come from the library's source catalogue: CourtListener (needs GOSSAMER_COURTLISTENER_KEY); eCFR; Federal Register; Open Legal Data; HUDOC; GovInfo; Congress.gov (needs GOSSAMER_CONGRESS_KEY).",
+    "tags": [
+      "gossamer",
+      "research",
+      "legal"
+    ],
+    "aliases": [
+      "legal",
+      "research"
+    ],
+    "icon": "list-check",
+    "title": "Legal Research",
+    "version": 1
+  },
+  "execution": "threaded_manual",
+  "effects": {
+    "reads": [
+      "fs"
+    ],
+    "writes": [],
+    "net": true,
+    "deterministic": false,
+    "cost": "moderate"
+  },
+  "capabilities": [
+    "fs",
+    "net",
+    "threads"
+  ],
+  "ports": {
+    "inputs": [
+      {
+        "name": "exec_in",
+        "type": "exec",
+        "required": false,
+        "shape_hint": "a trigger",
+        "description": "Wire a trigger here to run the node."
+      },
+      {
+        "name": "query",
+        "type": "string",
+        "shape_hint": "the search text or provider-specific query",
+        "description": "What to search for: text, or the provider's own form such as a citation, dataset, symbol or patent number. May be blank when at least one provider option is set.",
+        "fallback": "control:query"
+      },
+      {
+        "name": "provider",
+        "type": "string",
+        "shape_hint": "one of the listed provider ids",
+        "description": "The source to search: CourtListener (needs GOSSAMER_COURTLISTENER_KEY); eCFR; Federal Register; Open Legal Data; HUDOC; GovInfo; Congress.gov (needs GOSSAMER_CONGRESS_KEY).",
+        "fallback": "control:provider"
+      },
+      {
+        "name": "max_results",
+        "type": "int",
+        "shape_hint": "a whole number from 0 to 100",
+        "description": "Most records to return.",
+        "fallback": "control:max_results"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "records",
+        "type": "list",
+        "description": "The records the chosen source returned, as JSON objects."
+      },
+      {
+        "name": "failures",
+        "type": "list",
+        "description": "One entry per failed search with provider, name, kind, message and any missing key names; empty when the search worked."
+      }
+    ]
+  },
+  "controls": [
+    {
+      "kind": "text",
+      "name": "query",
+      "label": "Query",
+      "description": "What to search for: text, or the provider's own form such as a citation, dataset, symbol or patent number. May be blank when at least one provider option is set.",
+      "role": "BIDIRECTIONAL",
+      "datatype": "string",
+      "default": "",
+      "debounce_ms": 300
+    },
+    {
+      "kind": "choice",
+      "name": "provider",
+      "label": "Provider",
+      "description": "The source to search. Defaults to eCFR. Each choice's help names the key it needs.",
+      "role": "BIDIRECTIONAL",
+      "datatype": "string",
+      "default": "ecfr",
+      "options": [
+        {
+          "value": "courtlistener",
+          "label": "CourtListener (key needed)",
+          "doc": "US court opinions and dockets from the CourtListener REST API. Requires key: GOSSAMER_COURTLISTENER_KEY."
+        },
+        {
+          "value": "ecfr",
+          "label": "eCFR",
+          "doc": "US Code of Federal Regulations titles and parts by citation. No key needed."
+        },
+        {
+          "value": "federalregister",
+          "label": "Federal Register",
+          "doc": "US Federal Register documents and notices. No key needed."
+        },
+        {
+          "value": "oldp",
+          "label": "Open Legal Data",
+          "doc": "German and EU case law from Open Legal Data. No key needed."
+        },
+        {
+          "value": "hudoc",
+          "label": "HUDOC",
+          "doc": "European Court of Human Rights case law via HUDOC. No key needed."
+        },
+        {
+          "value": "govinfo",
+          "label": "GovInfo",
+          "doc": "US government publications, bills, regulations and codes from GovInfo. No key needed. Optional settings: GOSSAMER_GOVINFO_KEY."
+        },
+        {
+          "value": "congress",
+          "label": "Congress.gov (key needed)",
+          "doc": "US bills and resolutions from the Congress.gov API (api.congress.gov/v3). Query is a bill citation such as \"119 hr 1\" or \"119/hr/1\"; leave it blank to browse bills with the congress, bill_type, date range, policy_area and sort options. Requires key: GOSSAMER_CONGRESS_KEY."
+        }
+      ],
+      "debounce_ms": 0
+    },
+    {
+      "kind": "int",
+      "name": "max_results",
+      "label": "Number of records",
+      "description": "Most records to return.",
+      "role": "BIDIRECTIONAL",
+      "datatype": "int",
+      "default": 5,
+      "minimum": 0,
+      "maximum": 100,
+      "step": 1,
+      "debounce_ms": 0
+    },
+    {
+      "kind": "separator"
+    },
+    {
+      "kind": "text",
+      "name": "language",
+      "label": "Language",
+      "description": "HUDOC language code (default ENG)",
+      "role": "INTERNAL",
+      "datatype": "string",
+      "default": "ENG",
+      "debounce_ms": 300,
+      "show_when": {
+        "control": "provider",
+        "values": [
+          "hudoc"
+        ]
+      }
+    },
+    {
+      "kind": "int",
+      "name": "congress",
+      "label": "Congress",
+      "description": "Congress number for bill browsing (e.g. 119)",
+      "role": "INTERNAL",
+      "datatype": "int",
+      "default": null,
+      "minimum": -2147483647,
+      "maximum": 2147483647,
+      "step": 1,
+      "debounce_ms": 0,
+      "show_when": {
+        "control": "provider",
+        "values": [
+          "congress"
+        ]
+      }
+    },
+    {
+      "kind": "text",
+      "name": "bill_type",
+      "label": "Bill type",
+      "description": "Bill type for browsing: hr, s, hjres, sjres, hconres, sconres, hres or sres",
+      "role": "INTERNAL",
+      "datatype": "string",
+      "default": "",
+      "debounce_ms": 300,
+      "show_when": {
+        "control": "provider",
+        "values": [
+          "congress"
+        ]
+      }
+    },
+    {
+      "kind": "text",
+      "name": "introduced_from",
+      "label": "Introduced from",
+      "description": "First introduced date to include (YYYY-MM-DD)",
+      "role": "INTERNAL",
+      "datatype": "string",
+      "default": "",
+      "debounce_ms": 300,
+      "show_when": {
+        "control": "provider",
+        "values": [
+          "congress"
+        ]
+      }
+    },
+    {
+      "kind": "text",
+      "name": "introduced_to",
+      "label": "Introduced to",
+      "description": "Last introduced date to include (YYYY-MM-DD)",
+      "role": "INTERNAL",
+      "datatype": "string",
+      "default": "",
+      "debounce_ms": 300,
+      "show_when": {
+        "control": "provider",
+        "values": [
+          "congress"
+        ]
+      }
+    },
+    {
+      "kind": "text",
+      "name": "introduced_date",
+      "label": "Introduced date",
+      "description": "Exact introduced date to match (YYYY-MM-DD)",
+      "role": "INTERNAL",
+      "datatype": "string",
+      "default": "",
+      "debounce_ms": 300,
+      "show_when": {
+        "control": "provider",
+        "values": [
+          "congress"
+        ]
+      }
+    },
+    {
+      "kind": "text",
+      "name": "updated_from",
+      "label": "Updated from",
+      "description": "First update timestamp to include (YYYY-MM-DDT00:00:00Z)",
+      "role": "INTERNAL",
+      "datatype": "string",
+      "default": "",
+      "debounce_ms": 300,
+      "show_when": {
+        "control": "provider",
+        "values": [
+          "congress"
+        ]
+      }
+    },
+    {
+      "kind": "text",
+      "name": "updated_to",
+      "label": "Updated to",
+      "description": "Last update timestamp to include (YYYY-MM-DDT00:00:00Z)",
+      "role": "INTERNAL",
+      "datatype": "string",
+      "default": "",
+      "debounce_ms": 300,
+      "show_when": {
+        "control": "provider",
+        "values": [
+          "congress"
+        ]
+      }
+    },
+    {
+      "kind": "text",
+      "name": "policy_area",
+      "label": "Policy area",
+      "description": "Policy area assigned by Congress.gov",
+      "role": "INTERNAL",
+      "datatype": "string",
+      "default": "",
+      "debounce_ms": 300,
+      "show_when": {
+        "control": "provider",
+        "values": [
+          "congress"
+        ]
+      }
+    },
+    {
+      "kind": "text",
+      "name": "sort",
+      "label": "Sort",
+      "description": "Sort order: updateDate+asc or updateDate+desc",
+      "role": "INTERNAL",
+      "datatype": "string",
+      "default": "",
+      "debounce_ms": 300,
+      "show_when": {
+        "control": "provider",
+        "values": [
+          "congress"
+        ]
+      }
+    },
+    {
+      "kind": "display",
+      "name": "status",
+      "label": "Status",
+      "description": "How many records came back, or which source failed and why (including a missing key name).",
+      "role": "DISPLAY",
+      "datatype": "string",
+      "persisted": false,
+      "default": "—"
+    }
+  ],
+  "examples": [],
+  "state": {
+    "api": 1
+  }
+}

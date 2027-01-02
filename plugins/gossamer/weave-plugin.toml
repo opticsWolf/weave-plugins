@@ -1,0 +1,65 @@
+# Gossamer: web and research plugin set.
+#
+# Weave starts one service process (`gossamer-plugin --weave-node`) for the
+# set. It serves the gossamer.* node kinds and the gossamer.* RPC namespace.
+# Standalone use is `gossamer-plugin serve` (JSON-RPC 2.0 over stdio), which is
+# not launched through this manifest.
+format = "weave-plugin 1.2"
+
+[plugin]
+publisher = "opticswolf"
+id = "gossamer"
+version = "0.1.0"
+weave = ">=0.3, <0.4"
+name = "Gossamer"
+description = "Web search, page reading, downloads, paper lists, BibTeX export and research sources as Weave nodes and the gossamer.* RPC namespace."
+license = "AGPL-3.0-only"
+rpc = "gossamer"
+
+# Web work reads and writes the plugin's own folder (shared cache, key and
+# config files, staging folder for downloads), reads and writes the folder a
+# Download File node is given, and reaches public web hosts for every call.
+# It runs blocking network work on its own threads and never starts processes.
+[capabilities]
+fs = ["*"]
+net = ["*"]
+secrets = [
+  "GOSSAMER_OPENALEX_KEY",
+  "GOSSAMER_OPENALEX_EMAIL",
+  "GOSSAMER_CROSSREF_EMAIL",
+  "GOSSAMER_ZENODO_TOKEN",
+  "GOSSAMER_SEMANTICSCHOLAR_API_KEY",
+  "GOSSAMER_HF_TOKEN",
+  "GOSSAMER_COURTLISTENER_KEY",
+  "GOSSAMER_GOVINFO_KEY",
+  "GOSSAMER_CONGRESS_KEY",
+  "GOSSAMER_EPO_KEY",
+  "GOSSAMER_EPO_SECRET",
+  "GOSSAMER_KIPRIS_KEY",
+  "GOSSAMER_PATENTSVIEW_API_KEY",
+  "GOSSAMER_LENS_API_KEY",
+  "GOSSAMER_ALPHA_VANTAGE_KEY",
+]
+threads = true
+
+[[component]]
+id = "gossamer.service"
+provider = "process"
+path = "bin/gossamer-plugin"
+contract = "weave-node 2.0"
+mode = "service"
+args = ["--weave-node"]
+nodes = [
+  "gossamer.web_search",
+  "gossamer.read_web_page",
+  "gossamer.download_file",
+  "gossamer.find_paper",
+  "gossamer.check_links",
+  "gossamer.paper_list",
+  "gossamer.export_bibtex",
+  "gossamer.research_scholarly",
+  "gossamer.research_legal",
+  "gossamer.research_patent",
+  "gossamer.research_finance",
+  "gossamer.research_weather",
+]

@@ -1,0 +1,104 @@
+{
+  "format": "weave-declaration-2",
+  "kind": "gossamer.check_links",
+  "module": "gossamer-plugin",
+  "language": "rust",
+  "provider": "process",
+  "meta": {
+    "name": "Check Links",
+    "class": "Gossamer",
+    "subclass": "Web",
+    "summary": "Check which web addresses work.",
+    "description": "Probes each web address and reports whether it answers. Returns the full result for every address and the list of addresses that work. Runs only when you trigger it.",
+    "tags": [
+      "gossamer",
+      "web",
+      "links",
+      "check"
+    ],
+    "aliases": [
+      "check_links",
+      "check_sources",
+      "link_checker",
+      "gossamer_check_links"
+    ],
+    "icon": "list-check",
+    "title": "Check Links",
+    "version": 1
+  },
+  "execution": "threaded_manual",
+  "effects": {
+    "reads": [
+      "fs"
+    ],
+    "writes": [],
+    "net": true,
+    "deterministic": false,
+    "cost": "moderate"
+  },
+  "capabilities": [
+    "fs",
+    "net",
+    "threads"
+  ],
+  "ports": {
+    "inputs": [
+      {
+        "name": "exec_in",
+        "type": "exec",
+        "required": false,
+        "shape_hint": "a trigger",
+        "description": "Wire a trigger here to run the node."
+      },
+      {
+        "name": "addresses",
+        "type": "string",
+        "shape_hint": "web addresses, one per line, or a list of addresses",
+        "description": "The addresses to check: one per line, or a list from another node (at most 20). A list may hold strings or objects with a url field, so Web Search results or Read Web Page links wire in directly. Required.",
+        "fallback": "control:addresses"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "results",
+        "type": "list",
+        "description": "One result per address: its URL, status, whether it is alive, HTTP status and any error."
+      },
+      {
+        "name": "working",
+        "type": "list",
+        "description": "The addresses that answered, as a JSON list of strings."
+      }
+    ]
+  },
+  "controls": [
+    {
+      "kind": "text",
+      "name": "addresses",
+      "label": "Addresses",
+      "description": "Web addresses to check, one per line (or wire in a list of addresses or {url} objects). At most 20.",
+      "role": "BIDIRECTIONAL",
+      "datatype": "string",
+      "default": "",
+      "debounce_ms": 300,
+      "multiline": true
+    },
+    {
+      "kind": "separator"
+    },
+    {
+      "kind": "display",
+      "name": "status",
+      "label": "Status",
+      "description": "How many addresses work out of how many were checked.",
+      "role": "DISPLAY",
+      "datatype": "string",
+      "persisted": false,
+      "default": "—"
+    }
+  ],
+  "examples": [],
+  "state": {
+    "api": 1
+  }
+}

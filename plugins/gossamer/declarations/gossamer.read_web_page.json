@@ -1,0 +1,125 @@
+{
+  "format": "weave-declaration-2",
+  "kind": "gossamer.read_web_page",
+  "module": "gossamer-plugin",
+  "language": "rust",
+  "provider": "process",
+  "meta": {
+    "name": "Read Web Page",
+    "class": "Gossamer",
+    "subclass": "Web",
+    "summary": "Read a web page as Markdown with its links and title.",
+    "description": "Fetches one web page and returns its text as Markdown, its links and its title. A question keeps only the sections that answer it. Runs only when you trigger it.",
+    "tags": [
+      "gossamer",
+      "web",
+      "page",
+      "markdown"
+    ],
+    "aliases": [
+      "read_web_page",
+      "read_page",
+      "inspect_page",
+      "gossamer_read_page"
+    ],
+    "icon": "file-text",
+    "title": "Read Web Page",
+    "version": 1
+  },
+  "execution": "threaded_manual",
+  "effects": {
+    "reads": [
+      "fs"
+    ],
+    "writes": [],
+    "net": true,
+    "deterministic": false,
+    "cost": "moderate"
+  },
+  "capabilities": [
+    "fs",
+    "net",
+    "threads"
+  ],
+  "ports": {
+    "inputs": [
+      {
+        "name": "exec_in",
+        "type": "exec",
+        "required": false,
+        "shape_hint": "a trigger",
+        "description": "Wire a trigger here to run the node."
+      },
+      {
+        "name": "address",
+        "type": "string",
+        "shape_hint": "the page's absolute http(s) address",
+        "description": "The web page to read. Required.",
+        "fallback": "control:address"
+      },
+      {
+        "name": "question",
+        "type": "string",
+        "shape_hint": "an optional question",
+        "description": "Optional: what you want to know from the page. Only the sections that answer it are kept.",
+        "fallback": "control:question"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "markdown",
+        "type": "string",
+        "description": "The page's text as Markdown."
+      },
+      {
+        "name": "links",
+        "type": "list",
+        "description": "Links on the page as a JSON list of {url, title}."
+      },
+      {
+        "name": "title",
+        "type": "string",
+        "description": "The page's title, or empty when it has none."
+      }
+    ]
+  },
+  "controls": [
+    {
+      "kind": "text",
+      "name": "address",
+      "label": "Address",
+      "description": "The web page to read.",
+      "role": "BIDIRECTIONAL",
+      "datatype": "string",
+      "default": "",
+      "debounce_ms": 300
+    },
+    {
+      "kind": "text",
+      "name": "question",
+      "label": "Question",
+      "description": "Optional: what you want to know from the page. Only the sections that answer it are kept.",
+      "role": "BIDIRECTIONAL",
+      "datatype": "string",
+      "default": "",
+      "debounce_ms": 300
+    },
+    {
+      "kind": "separator"
+    },
+    {
+      "kind": "display",
+      "name": "status",
+      "label": "Status",
+      "description": "How much text was read and from which page, or why it failed.",
+      "role": "DISPLAY",
+      "datatype": "string",
+      "persisted": false,
+      "default": "—"
+    }
+  ],
+  "examples": [],
+  "state": {
+    "api": 1
+  }
+}

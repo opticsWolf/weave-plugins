@@ -1,0 +1,177 @@
+{
+  "format": "weave-declaration-2",
+  "kind": "gossamer.download_file",
+  "module": "gossamer-plugin",
+  "language": "rust",
+  "provider": "process",
+  "meta": {
+    "name": "Download File",
+    "class": "Gossamer",
+    "subclass": "Web",
+    "summary": "Download files or papers into a folder, without duplicates.",
+    "description": "Downloads one address, a list of addresses, or paper records into the folder you choose. Paper records use their PDF address or a DOI lookup, are saved as readable PDF file names, and already present papers are skipped without a request. One failure does not stop the rest; each paper gets its own time limit. Runs only when you trigger it.",
+    "tags": [
+      "gossamer",
+      "web",
+      "download",
+      "file",
+      "paper",
+      "pdf"
+    ],
+    "aliases": [
+      "download_file",
+      "download",
+      "gossamer_download"
+    ],
+    "icon": "file-text",
+    "title": "Download File",
+    "version": 1
+  },
+  "execution": "threaded_manual",
+  "effects": {
+    "reads": [
+      "fs"
+    ],
+    "writes": [
+      "fs"
+    ],
+    "net": true,
+    "deterministic": false,
+    "cost": "expensive"
+  },
+  "capabilities": [
+    "fs",
+    "net",
+    "threads"
+  ],
+  "ports": {
+    "inputs": [
+      {
+        "name": "exec_in",
+        "type": "exec",
+        "required": false,
+        "shape_hint": "a trigger",
+        "description": "Wire a trigger here to run the node."
+      },
+      {
+        "name": "address",
+        "type": "string",
+        "shape_hint": "an http(s) address, a list of addresses, or paper records",
+        "description": "One web address, several addresses (one per line or a list), or paper records from Scholarly Research or Paper List. A record uses its PDF address when present, otherwise looks up its DOI, and saves as 'year - first author - title.pdf'. One plain address downloads exactly as before.",
+        "fallback": "control:address"
+      },
+      {
+        "name": "folder",
+        "type": "dirpath",
+        "shape_hint": "a folder on this computer",
+        "description": "Where to save the files. Required.",
+        "fallback": "control:folder"
+      },
+      {
+        "name": "list_file",
+        "type": "filepath",
+        "shape_hint": "the paper list .json file to update",
+        "description": "Optional: a paper list file (normally wired from Paper List). Each saved paper's file is written back there through the same guarded update.",
+        "fallback": "control:list_file"
+      },
+      {
+        "name": "max_files",
+        "type": "int",
+        "shape_hint": "a whole number from 1 to 1000",
+        "description": "Most files to try in one run (default 50). The status says when the limit stopped the run.",
+        "fallback": "control:max_files"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "file",
+        "type": "filepath",
+        "description": "The first saved or already present file's path, or empty when none."
+      },
+      {
+        "name": "files",
+        "type": "list",
+        "description": "Every saved or already present file's path, in order."
+      },
+      {
+        "name": "records",
+        "type": "list",
+        "description": "The input paper records with their saved file path added."
+      },
+      {
+        "name": "failures",
+        "type": "list",
+        "description": "One entry per failed paper or address with title, doi, reason and message; one failure never stops the rest."
+      }
+    ]
+  },
+  "controls": [
+    {
+      "kind": "text",
+      "name": "address",
+      "label": "Address",
+      "description": "One web address, several addresses (one per line or a list), or paper records from Scholarly Research or Paper List. A record uses its PDF address when present, otherwise looks up its DOI, and saves as 'year - first author - title.pdf'. One plain address downloads exactly as before.",
+      "role": "BIDIRECTIONAL",
+      "datatype": "string",
+      "default": "",
+      "debounce_ms": 300,
+      "multiline": true
+    },
+    {
+      "kind": "path",
+      "name": "folder",
+      "label": "Folder",
+      "description": "Where to save the files. Required.",
+      "role": "BIDIRECTIONAL",
+      "datatype": "dirpath",
+      "default": "",
+      "mode": "folder",
+      "debounce_ms": 300
+    },
+    {
+      "kind": "path",
+      "name": "list_file",
+      "label": "Paper list file",
+      "description": "Optional: update this paper list file after each saved paper (normally wired from Paper List).",
+      "role": "BIDIRECTIONAL",
+      "datatype": "filepath",
+      "default": "",
+      "mode": "save_file",
+      "debounce_ms": 300,
+      "filters": [
+        "Paper list (*.json)",
+        "All Files (*)"
+      ]
+    },
+    {
+      "kind": "int",
+      "name": "max_files",
+      "label": "Maximum files",
+      "description": "Most files to try in one run. The status says when the run stopped at the limit.",
+      "role": "BIDIRECTIONAL",
+      "datatype": "int",
+      "default": 50,
+      "minimum": 1,
+      "maximum": 1000,
+      "step": 1,
+      "debounce_ms": 0
+    },
+    {
+      "kind": "separator"
+    },
+    {
+      "kind": "display",
+      "name": "status",
+      "label": "Status",
+      "description": "Progress such as '7 of 20', totals, skipped papers, failures, and whether the per-run limit stopped the run.",
+      "role": "DISPLAY",
+      "datatype": "string",
+      "persisted": false,
+      "default": "—"
+    }
+  ],
+  "examples": [],
+  "state": {
+    "api": 1
+  }
+}

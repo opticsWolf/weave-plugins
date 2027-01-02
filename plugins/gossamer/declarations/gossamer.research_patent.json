@@ -1,0 +1,164 @@
+{
+  "format": "weave-declaration-2",
+  "kind": "gossamer.research_patent",
+  "module": "gossamer-plugin",
+  "language": "rust",
+  "provider": "process",
+  "meta": {
+    "name": "Patent Research",
+    "class": "Gossamer",
+    "subclass": "Patent",
+    "summary": "Search patents and patent publications through a chosen source.",
+    "description": "Searches one patent source and returns its records. Choose the provider from the dropdown. The choices come from the library's source catalogue: EPO OPS (needs GOSSAMER_EPO_KEY, GOSSAMER_EPO_SECRET); KIPRIS Plus (needs GOSSAMER_KIPRIS_KEY); PatentsView (needs GOSSAMER_PATENTSVIEW_API_KEY); The Lens (needs GOSSAMER_LENS_API_KEY); Google Patents.",
+    "tags": [
+      "gossamer",
+      "research",
+      "patent"
+    ],
+    "aliases": [
+      "patent",
+      "research"
+    ],
+    "icon": "file-text",
+    "title": "Patent Research",
+    "version": 1
+  },
+  "execution": "threaded_manual",
+  "effects": {
+    "reads": [
+      "fs"
+    ],
+    "writes": [],
+    "net": true,
+    "deterministic": false,
+    "cost": "moderate"
+  },
+  "capabilities": [
+    "fs",
+    "net",
+    "threads"
+  ],
+  "ports": {
+    "inputs": [
+      {
+        "name": "exec_in",
+        "type": "exec",
+        "required": false,
+        "shape_hint": "a trigger",
+        "description": "Wire a trigger here to run the node."
+      },
+      {
+        "name": "query",
+        "type": "string",
+        "shape_hint": "the search text or provider-specific query",
+        "description": "What to search for: text, or the provider's own form such as a citation, dataset, symbol or patent number. May be blank when at least one provider option is set.",
+        "fallback": "control:query"
+      },
+      {
+        "name": "provider",
+        "type": "string",
+        "shape_hint": "one of the listed provider ids",
+        "description": "The source to search: EPO OPS (needs GOSSAMER_EPO_KEY, GOSSAMER_EPO_SECRET); KIPRIS Plus (needs GOSSAMER_KIPRIS_KEY); PatentsView (needs GOSSAMER_PATENTSVIEW_API_KEY); The Lens (needs GOSSAMER_LENS_API_KEY); Google Patents.",
+        "fallback": "control:provider"
+      },
+      {
+        "name": "max_results",
+        "type": "int",
+        "shape_hint": "a whole number from 0 to 100",
+        "description": "Most records to return.",
+        "fallback": "control:max_results"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "records",
+        "type": "list",
+        "description": "The records the chosen source returned, as JSON objects."
+      },
+      {
+        "name": "failures",
+        "type": "list",
+        "description": "One entry per failed search with provider, name, kind, message and any missing key names; empty when the search worked."
+      }
+    ]
+  },
+  "controls": [
+    {
+      "kind": "text",
+      "name": "query",
+      "label": "Query",
+      "description": "What to search for: text, or the provider's own form such as a citation, dataset, symbol or patent number. May be blank when at least one provider option is set.",
+      "role": "BIDIRECTIONAL",
+      "datatype": "string",
+      "default": "",
+      "debounce_ms": 300
+    },
+    {
+      "kind": "choice",
+      "name": "provider",
+      "label": "Provider",
+      "description": "The source to search. Defaults to Google Patents. Each choice's help names the key it needs.",
+      "role": "BIDIRECTIONAL",
+      "datatype": "string",
+      "default": "google-patents",
+      "options": [
+        {
+          "value": "epo",
+          "label": "EPO OPS (key needed)",
+          "doc": "European and worldwide patent publications from the EPO Open Patent Services. Requires keys: GOSSAMER_EPO_KEY, GOSSAMER_EPO_SECRET."
+        },
+        {
+          "value": "kipris",
+          "label": "KIPRIS Plus (key needed)",
+          "doc": "Korean patent and utility-model publications from KIPRIS Plus. Requires key: GOSSAMER_KIPRIS_KEY."
+        },
+        {
+          "value": "patentsview",
+          "label": "PatentsView (key needed)",
+          "doc": "US patent applications and grants from the USPTO Open Data Portal patent search API (successor to the retired PatentsView search). Requires key: GOSSAMER_PATENTSVIEW_API_KEY."
+        },
+        {
+          "value": "lens",
+          "label": "The Lens (key needed)",
+          "doc": "Worldwide patent records and families from The Lens. Requires key: GOSSAMER_LENS_API_KEY."
+        },
+        {
+          "value": "google-patents",
+          "label": "Google Patents",
+          "doc": "Keyless Google Patents detail lookup by publication number. No key needed."
+        }
+      ],
+      "debounce_ms": 0
+    },
+    {
+      "kind": "int",
+      "name": "max_results",
+      "label": "Number of records",
+      "description": "Most records to return.",
+      "role": "BIDIRECTIONAL",
+      "datatype": "int",
+      "default": 5,
+      "minimum": 0,
+      "maximum": 100,
+      "step": 1,
+      "debounce_ms": 0
+    },
+    {
+      "kind": "separator"
+    },
+    {
+      "kind": "display",
+      "name": "status",
+      "label": "Status",
+      "description": "How many records came back, or which source failed and why (including a missing key name).",
+      "role": "DISPLAY",
+      "datatype": "string",
+      "persisted": false,
+      "default": "—"
+    }
+  ],
+  "examples": [],
+  "state": {
+    "api": 1
+  }
+}

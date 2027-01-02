@@ -1,0 +1,238 @@
+{
+  "format": "weave-declaration-2",
+  "kind": "gossamer.research_scholarly",
+  "module": "gossamer-plugin",
+  "language": "rust",
+  "provider": "process",
+  "meta": {
+    "name": "Scholarly Research",
+    "class": "Gossamer",
+    "subclass": "Scholarly",
+    "summary": "Search scholarly works, papers and datasets through a chosen source.",
+    "description": "Searches one scholarly source and returns its records. Choose the provider from the dropdown. The choices come from the library's source catalogue: OpenAlex; Crossref; arXiv; Zenodo; Semantic Scholar; Hugging Face models; Hugging Face papers.",
+    "tags": [
+      "gossamer",
+      "research",
+      "scholarly"
+    ],
+    "aliases": [
+      "scholarly",
+      "research"
+    ],
+    "icon": "list-search",
+    "title": "Scholarly Research",
+    "version": 1
+  },
+  "execution": "threaded_manual",
+  "effects": {
+    "reads": [
+      "fs"
+    ],
+    "writes": [],
+    "net": true,
+    "deterministic": false,
+    "cost": "moderate"
+  },
+  "capabilities": [
+    "fs",
+    "net",
+    "threads"
+  ],
+  "ports": {
+    "inputs": [
+      {
+        "name": "exec_in",
+        "type": "exec",
+        "required": false,
+        "shape_hint": "a trigger",
+        "description": "Wire a trigger here to run the node."
+      },
+      {
+        "name": "query",
+        "type": "string",
+        "shape_hint": "the search text or provider-specific query",
+        "description": "What to search for: text, or the provider's own form such as a citation, dataset, symbol or patent number. May be blank when at least one provider option is set.",
+        "fallback": "control:query"
+      },
+      {
+        "name": "provider",
+        "type": "string",
+        "shape_hint": "one of the listed provider ids",
+        "description": "The source to search: OpenAlex; Crossref; arXiv; Zenodo; Semantic Scholar; Hugging Face models; Hugging Face papers.",
+        "fallback": "control:provider"
+      },
+      {
+        "name": "max_results",
+        "type": "int",
+        "shape_hint": "a whole number from 0 to 100",
+        "description": "Most records to return.",
+        "fallback": "control:max_results"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "records",
+        "type": "list",
+        "description": "The records the chosen source returned, as JSON objects."
+      },
+      {
+        "name": "failures",
+        "type": "list",
+        "description": "One entry per failed search with provider, name, kind, message and any missing key names; empty when the search worked."
+      }
+    ]
+  },
+  "controls": [
+    {
+      "kind": "text",
+      "name": "query",
+      "label": "Query",
+      "description": "What to search for: text, or the provider's own form such as a citation, dataset, symbol or patent number. May be blank when at least one provider option is set.",
+      "role": "BIDIRECTIONAL",
+      "datatype": "string",
+      "default": "",
+      "debounce_ms": 300
+    },
+    {
+      "kind": "choice",
+      "name": "provider",
+      "label": "Provider",
+      "description": "The source to search. Defaults to OpenAlex. Each choice's help names the key it needs.",
+      "role": "BIDIRECTIONAL",
+      "datatype": "string",
+      "default": "openalex",
+      "options": [
+        {
+          "value": "openalex",
+          "label": "OpenAlex",
+          "doc": "Scholarly works, authors, citations and open-access locations from OpenAlex. No key needed. Optional settings: GOSSAMER_OPENALEX_KEY, GOSSAMER_OPENALEX_EMAIL."
+        },
+        {
+          "value": "crossref",
+          "label": "Crossref",
+          "doc": "Journal article and DOI metadata from Crossref. No key needed. Optional settings: GOSSAMER_CROSSREF_EMAIL."
+        },
+        {
+          "value": "arxiv",
+          "label": "arXiv",
+          "doc": "Preprint metadata from the arXiv Atom API. No key needed."
+        },
+        {
+          "value": "zenodo",
+          "label": "Zenodo",
+          "doc": "Research records, datasets and software archived on Zenodo. No key needed. Optional settings: GOSSAMER_ZENODO_TOKEN."
+        },
+        {
+          "value": "semanticscholar",
+          "label": "Semantic Scholar",
+          "doc": "Papers, citations, venues and open-access PDFs from Semantic Scholar. No key needed. Optional settings: GOSSAMER_SEMANTICSCHOLAR_API_KEY."
+        },
+        {
+          "value": "huggingface",
+          "label": "Hugging Face models",
+          "doc": "Machine-learning model repositories on the Hugging Face Hub. No key needed. Optional settings: GOSSAMER_HF_TOKEN."
+        },
+        {
+          "value": "huggingface-papers",
+          "label": "Hugging Face papers",
+          "doc": "Daily papers listed by the Hugging Face Hub. No key needed. Optional settings: GOSSAMER_HF_TOKEN."
+        }
+      ],
+      "debounce_ms": 0
+    },
+    {
+      "kind": "int",
+      "name": "max_results",
+      "label": "Number of records",
+      "description": "Most records to return.",
+      "role": "BIDIRECTIONAL",
+      "datatype": "int",
+      "default": 5,
+      "minimum": 0,
+      "maximum": 100,
+      "step": 1,
+      "debounce_ms": 0
+    },
+    {
+      "kind": "separator"
+    },
+    {
+      "kind": "text",
+      "name": "filter",
+      "label": "Filter",
+      "description": "OpenAlex-native filter expression (e.g. publication_year:2024)",
+      "role": "INTERNAL",
+      "datatype": "string",
+      "default": "",
+      "debounce_ms": 300,
+      "show_when": {
+        "control": "provider",
+        "values": [
+          "openalex"
+        ]
+      }
+    },
+    {
+      "kind": "text",
+      "name": "select",
+      "label": "Select",
+      "description": "OpenAlex-native field projection",
+      "role": "INTERNAL",
+      "datatype": "string",
+      "default": "",
+      "debounce_ms": 300,
+      "show_when": {
+        "control": "provider",
+        "values": [
+          "openalex"
+        ]
+      }
+    },
+    {
+      "kind": "text",
+      "name": "title",
+      "label": "Title",
+      "description": "OpenAlex title clause (title.search)",
+      "role": "INTERNAL",
+      "datatype": "string",
+      "default": "",
+      "debounce_ms": 300,
+      "show_when": {
+        "control": "provider",
+        "values": [
+          "openalex"
+        ]
+      }
+    },
+    {
+      "kind": "text",
+      "name": "author",
+      "label": "Author",
+      "description": "OpenAlex author clause (raw_author_name.search)",
+      "role": "INTERNAL",
+      "datatype": "string",
+      "default": "",
+      "debounce_ms": 300,
+      "show_when": {
+        "control": "provider",
+        "values": [
+          "openalex"
+        ]
+      }
+    },
+    {
+      "kind": "display",
+      "name": "status",
+      "label": "Status",
+      "description": "How many records came back, or which source failed and why (including a missing key name).",
+      "role": "DISPLAY",
+      "datatype": "string",
+      "persisted": false,
+      "default": "—"
+    }
+  ],
+  "examples": [],
+  "state": {
+    "api": 1
+  }
+}

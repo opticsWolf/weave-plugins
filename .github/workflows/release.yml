@@ -1,7 +1,8 @@
 # Release workflow for weave-plugins.
 #
 # Triggered by per-plugin tags: craie-v0.1.0, embroider-v0.1.0,
-# bobine-v0.1.0, brocart-v0.1.0, ... (see RELEASING.md). Also dispatchable with a `tag`
+# bobine-v0.1.0, brocart-v0.1.0, gossamer-v0.1.0, ... (see RELEASING.md).
+# Also dispatchable with a `tag`
 # input to rebuild an existing tag from the workflow on the dispatched ref;
 # `dry_run` skips only the GitHub release step. Builds the tagged plugin's
 # binary on Windows, Linux and macOS, packages the per-platform zip archive
@@ -19,6 +20,7 @@ on:
       - 'embroider-v*'
       - 'bobine-v*'
       - 'brocart-v*'
+      - 'gossamer-v*'
   workflow_dispatch:
     inputs:
       tag:
@@ -75,6 +77,7 @@ jobs:
             embroider-v*) plugin=embroider; package=embroider-plugin; binary=embroider; manifest=plugins/embroider/weave-plugin.toml ;;
             bobine-v*) plugin=bobine; package=bobine-plugin; binary=bobine-plugin; manifest=plugins/bobine/weave-plugin.toml ;;
             brocart-v*) plugin=brocart; package=brocart-plugin; binary=brocart; manifest=plugins/brocart/weave-plugin.toml ;;
+            gossamer-v*) plugin=gossamer; package=gossamer-plugin; binary=gossamer-plugin; manifest=plugins/gossamer/weave-plugin.toml ;;
             *) echo "unexpected tag: $tag" >&2; exit 1 ;;
           esac
           version="${tag#*-v}"
@@ -518,6 +521,19 @@ jobs:
             wait "$host_pid"
             trap - EXIT
             echo "brocart smoke test passed"
+          elif [ "$PLUGIN" = "gossamer" ]; then
+            "$bin" contract > "$smoke/contract.json"
+            "$py" -c '
+          import json, sys
+          with open(sys.argv[1], encoding="utf-8") as handle:
+              contract = json.load(handle)
+          assert contract.get("contract") == "gossamer-rpc", contract.get("contract")
+          assert contract.get("version") == "1.0", contract.get("version")
+          methods = {method["name"] for method in contract["methods"]}
+          assert "gossamer.status" in methods, sorted(methods)
+          print(f"gossamer contract has {len(methods)} methods")
+          ' "$smoke/contract.json"
+            echo "gossamer smoke test passed"
           else
             echo "${PLUGIN} smoke test passed (--version)"
           fi
@@ -598,6 +614,8 @@ jobs:
           }
           if plugin == "brocart":
               entry["contracts"]["okf-ops"] = "1"
+          if plugin == "gossamer":
+              entry["contracts"]["gossamer-rpc"] = "1"
           if plugin in ("bobine", "brocart"):
               entry["requires"] = {"opticswolf/embroider": ">=0.2,<0.3"}
           entry["platforms"] = {}

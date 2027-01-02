@@ -20,9 +20,10 @@
 
 Weave's own plugin sets, in one Cargo workspace (plan D10 / §10.1): **Craie**
 (CodeRadar's code intelligence), **embroider** (the shared ONNX inference
-host), **bobine** (PDF and document conversion) and **Brocart** (OKFgraph
-knowledge graphs, D12 / §10.8). Licensed AGPL-3.0-only; see `LICENSE` and
-`LICENSES/AGPL-3.0-only.txt`.
+host), **bobine** (PDF and document conversion), **Brocart** (OKFgraph
+knowledge graphs, D12 / §10.8) and **Gossamer** (web search, page reading,
+downloads and research sources, plus the `gossamer.*` RPC namespace). Licensed
+AGPL-3.0-only; see `LICENSE` and `LICENSES/AGPL-3.0-only.txt`.
 
 Each plugin directory holds its `weave-plugin.toml` (format
 `weave-plugin 1.2`; Brocart opts into `weave-plugin 1.3` for its
@@ -37,11 +38,13 @@ clients outside Weave.
 | Embroider | `plugins/embroider/` | `embroider-plugin` | `embroider` | `opticswolf/embroider` | `embroider --listen <addr>` | `embroider` =0.17.2 (`runtime`) |
 | Bobine | `plugins/bobine/` | `bobine-plugin` | `bobine-plugin` | `opticswolf/bobine` | `bobine-plugin --listen <addr>` | `bobine` =0.13.2 |
 | Brocart | `plugins/brocart/` | `brocart-plugin` | `brocart` | `opticswolf/brocart` | `brocart --listen <addr>` | `okfgraph` =0.21.5 (`server`, `http-embed`; no `ort`) |
+| Gossamer | `plugins/gossamer/` | `gossamer-plugin` | `gossamer-plugin` | `opticswolf/gossamer` | `gossamer-plugin serve` | `gossamer-web` 0.14 (temporary local Git rev until 0.15) |
 
 The bobine binary is named `bobine-plugin` so it does not collide with the
 `bobine` conversion crate; the embroider package is `embroider-plugin`
 because the workspace also links the `embroider` crate. Craie's manifest
-claims the `craie` RPC namespace; Brocart's claims `brocart`. Bobine and
+claims the `craie` RPC namespace, Brocart's claims `brocart`, and Gossamer's
+claims `gossamer`. Bobine and
 Brocart require `opticswolf/embroider >=0.2, <0.3` (D11) and reach embeddings
 over embroider's HTTP wire; neither links `ort` through Brocart. Craie also
 uses embroider's HTTP lane for semantic ranking when it is installed, but
@@ -56,7 +59,7 @@ RPC. Brocart's `weave-plugin.toml` is version `0.1.3`.
 
 ## Releases
 
-The current releases (2026-12-29) target Weave 0.3.0 and `weave-plugin 1.3`
+The current releases (2027-01-02) target Weave 0.3.0 and `weave-plugin 1.3`
 with CodeRadar 0.20.6 and OKFgraph 0.21.5:
 
 | Plugin | Version | Tag |
@@ -65,10 +68,11 @@ with CodeRadar 0.20.6 and OKFgraph 0.21.5:
 | Embroider | 0.2.2 | `embroider-v0.2.2` |
 | Bobine | 0.2.2 | `bobine-v0.2.2` |
 | Brocart | 0.1.3 | `brocart-v0.1.3` |
+| Gossamer | 0.1.0 | `gossamer-v0.1.0` |
 
 `brocart-v0.1.0` and `brocart-v0.1.1` have no release archives; both tags
-remain at their original commits. See `CHANGELOG.md` for release notes and `RELEASING.md` for
-the tag scheme, archives and catalog entries.
+remain at their original commits. See `CHANGELOG.md` for release notes and
+`RELEASING.md` for the tag scheme, archives and catalog entries.
 
 Do not use `craie-v0.1.0`: Weave refuses to load it.
 
@@ -82,6 +86,7 @@ plugins/craie/             craie crate + weave-plugin.toml
 plugins/embroider/         embroider-plugin crate + weave-plugin.toml
 plugins/bobine/            bobine-plugin crate + weave-plugin.toml
 plugins/brocart/           brocart-plugin crate, declarations + weave-plugin.toml
+plugins/gossamer/          gossamer-plugin crate, declarations, contract + weave-plugin.toml
 deny.toml                  licence, source and dependency-ban policy
 .github/workflows/ci.yml   path-filtered CI
 .github/workflows/release.yml  tag-triggered archives, hashes and smoke tests
@@ -96,6 +101,7 @@ cargo build -p craie             # target/debug/craie(.exe)
 cargo build -p embroider-plugin  # target/debug/embroider(.exe)
 cargo build -p bobine-plugin     # target/debug/bobine-plugin(.exe)
 cargo build -p brocart-plugin    # target/debug/brocart(.exe)
+cargo build -p gossamer-plugin   # target/debug/gossamer-plugin(.exe)
 ```
 
 The manifests point at `bin/<binary>` relative to the plugin set directory;
@@ -117,7 +123,7 @@ cargo check --workspace --all-targets
 cargo fmt --all --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo deny check
-cargo test -p brocart-plugin -p plugin-common
+cargo test -p brocart-plugin -p gossamer-plugin -p plugin-common
 cargo tree -p brocart-plugin -e normal | grep -E '^ort(-sys)? v' && exit 1 || true
 ```
 

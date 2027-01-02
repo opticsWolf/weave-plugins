@@ -1,7 +1,8 @@
 # CI for weave-plugins.
 #
-# Path-filtered per-plugin jobs so a Craie change never builds ONNX Runtime
-# and an embroider/bobine change never pulls CodeRadar's tree-sitter stack.
+# Path-filtered per-plugin jobs so a Craie change never builds ONNX Runtime,
+# an embroider/bobine change never pulls CodeRadar's tree-sitter stack, and a
+# Gossamer change never builds the document or graph engines.
 # The shared job covers crates/plugin-common and workspace policy files;
 # fmt and cargo deny are cheap and always run. Each plugin job runs clippy
 # with -D warnings and `cargo test -p <package>` on Windows, Linux and macOS.
@@ -39,6 +40,7 @@ jobs:
       embroider: ${{ steps.filter.outputs.embroider }}
       bobine: ${{ steps.filter.outputs.bobine }}
       brocart: ${{ steps.filter.outputs.brocart }}
+      gossamer: ${{ steps.filter.outputs.gossamer }}
     steps:
       - uses: actions/checkout@v4
       - uses: dorny/paths-filter@v3
@@ -63,6 +65,8 @@ jobs:
             brocart:
               - 'plugins/brocart/**'
               - '.github/actions/brocart-openssl/**'
+            gossamer:
+              - 'plugins/gossamer/**'
 
   fmt:
     name: fmt
@@ -201,3 +205,25 @@ jobs:
             exit 1
           fi
           echo "brocart-plugin links no ort"
+
+  gossamer:
+    name: gossamer (${{ matrix.os }})
+    needs: changes
+    if: ${{ needs.changes.outputs.shared == 'true' || needs.changes.outputs.gossamer == 'true' || github.event_name == 'workflow_dispatch' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: . -> target
+      - name: clippy
+        run: cargo clippy -p gossamer-plugin --all-targets -- -D warnings
+      - name: test
+        run: cargo test -p gossamer-plugin

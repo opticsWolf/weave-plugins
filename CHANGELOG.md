@@ -11,6 +11,44 @@ described in `RELEASING.md`.
   node and in its panels: Document Converter in Bobine, and Knowledge Graph
   and Knowledge Search in Brocart. Saved graphs open as before.
 
+## 2027-01-02 — Gossamer 0.1.0
+
+### Gossamer 0.1.0 — `gossamer-v0.1.0`
+
+First release of the web and research plugin, `opticswolf/gossamer`. It links
+the Gossamer library `gossamer-web` 0.15.1 from crates.io and replaces the copy
+of Gossamer that was built into Silk.
+
+- Twelve nodes, all run only when triggered: Web Search, Read Web Page,
+  Download File, Find Paper, Check Links, Paper List, Export BibTeX, and five
+  research nodes (Scholarly Research, Legal Research, Patent Research, Finance
+  and Economics, Weather and Places).
+- All 28 research sources of the library, each in its area's Provider
+  dropdown. Sources that need a key say so, and settings that belong to one
+  source appear only for it. A failure is reported with its reason and the
+  missing key names, never as an empty result.
+- Paper List keeps papers in a readable `.json` file: duplicates are found by
+  DOI, arXiv number or title, year and first author, empty fields are filled
+  in, and your own tags, notes and other fields are never changed.
+- Download File takes one address, a list, or paper records. It names papers
+  `year - first author - title.pdf`, skips those already in the folder, stops
+  at a limit you set, and can note the saved file in the paper list.
+- Export BibTeX writes a `.bib` file from a paper list or research results,
+  with entry type, journal, year, DOI and arXiv number. It overwrites only
+  files it wrote itself unless you allow more.
+- Twelve `gossamer.*` methods for Silk and scripts (`status`, `route`,
+  `search`, `research`, `inspect`, `extract`, `check`, `download`,
+  `locate_pdf`, `discover`, `crawl`, `cite`), described with their result
+  fields in the `gossamer-rpc-1` contract, and `gossamer-plugin serve` for use
+  without Weave.
+- Files fetched over RPC go to the plugin's own staging folders, a new one for
+  each call, and are removed after a day. Interrupted downloads can be resumed.
+- Private network addresses are refused unless the plugin's own
+  `settings.json` allows them; no graph or agent can change that. Pages are
+  read without a browser. Keys come from the environment or Gossamer's key
+  files and are never shown, only whether they are set.
+- Every call can be cancelled and has time and size limits.
+
 ## 2027-01-02 — Craie 0.3.1
 
 ### Craie 0.3.1 — `craie-v0.3.1`

@@ -1,0 +1,99 @@
+{
+  "format": "weave-declaration-2",
+  "kind": "gossamer.find_paper",
+  "module": "gossamer-plugin",
+  "language": "rust",
+  "provider": "process",
+  "meta": {
+    "name": "Find Paper",
+    "class": "Gossamer",
+    "subclass": "Web",
+    "summary": "Find open-access PDF addresses for a DOI.",
+    "description": "Looks up a DOI and returns the addresses of open-access PDF copies it finds. Runs only when you trigger it.",
+    "tags": [
+      "gossamer",
+      "web",
+      "paper",
+      "doi",
+      "pdf"
+    ],
+    "aliases": [
+      "find_paper",
+      "locate_pdf",
+      "open_access_pdf",
+      "gossamer_find_paper"
+    ],
+    "icon": "file-text",
+    "title": "Find Paper",
+    "version": 1
+  },
+  "execution": "threaded_manual",
+  "effects": {
+    "reads": [
+      "fs"
+    ],
+    "writes": [],
+    "net": true,
+    "deterministic": false,
+    "cost": "moderate"
+  },
+  "capabilities": [
+    "fs",
+    "net",
+    "threads"
+  ],
+  "ports": {
+    "inputs": [
+      {
+        "name": "exec_in",
+        "type": "exec",
+        "required": false,
+        "shape_hint": "a trigger",
+        "description": "Wire a trigger here to run the node."
+      },
+      {
+        "name": "doi",
+        "type": "string",
+        "shape_hint": "a DOI such as 10.1234/example",
+        "description": "The DOI to look up. Required.",
+        "fallback": "control:doi"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "pdf_urls",
+        "type": "list",
+        "description": "Open-access PDF addresses found for the DOI, as a JSON list of strings."
+      }
+    ]
+  },
+  "controls": [
+    {
+      "kind": "text",
+      "name": "doi",
+      "label": "DOI",
+      "description": "The DOI to look up, such as 10.1234/example.",
+      "role": "BIDIRECTIONAL",
+      "datatype": "string",
+      "default": "",
+      "debounce_ms": 300
+    },
+    {
+      "kind": "separator"
+    },
+    {
+      "kind": "display",
+      "name": "status",
+      "label": "Status",
+      "description": "How many PDF addresses were found, or that none were found, or why the lookup failed.",
+      "role": "DISPLAY",
+      "datatype": "string",
+      "persisted": false,
+      "default": "—"
+    }
+  ],
+  "examples": [],
+  "state": {
+    "api": 1
+  }
+}

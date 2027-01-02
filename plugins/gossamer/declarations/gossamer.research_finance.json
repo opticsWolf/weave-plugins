@@ -1,0 +1,256 @@
+{
+  "format": "weave-declaration-2",
+  "kind": "gossamer.research_finance",
+  "module": "gossamer-plugin",
+  "language": "rust",
+  "provider": "process",
+  "meta": {
+    "name": "Finance and Economics",
+    "class": "Gossamer",
+    "subclass": "Finance",
+    "summary": "Search rates, market data and economic statistics through a chosen source.",
+    "description": "Searches one finance or economics source and returns its records. Choose the provider from the dropdown. The choices come from the library's source catalogue: Yahoo Finance; Frankfurter; Eurostat; Bundesbank; BIS; CoinGecko; Alpha Vantage (needs GOSSAMER_ALPHA_VANTAGE_KEY).",
+    "tags": [
+      "gossamer",
+      "research",
+      "financial"
+    ],
+    "aliases": [
+      "financial",
+      "research"
+    ],
+    "icon": "database",
+    "title": "Finance and Economics",
+    "version": 1
+  },
+  "execution": "threaded_manual",
+  "effects": {
+    "reads": [
+      "fs"
+    ],
+    "writes": [],
+    "net": true,
+    "deterministic": false,
+    "cost": "moderate"
+  },
+  "capabilities": [
+    "fs",
+    "net",
+    "threads"
+  ],
+  "ports": {
+    "inputs": [
+      {
+        "name": "exec_in",
+        "type": "exec",
+        "required": false,
+        "shape_hint": "a trigger",
+        "description": "Wire a trigger here to run the node."
+      },
+      {
+        "name": "query",
+        "type": "string",
+        "shape_hint": "the search text or provider-specific query",
+        "description": "What to search for: text, or the provider's own form such as a citation, dataset, symbol or patent number. May be blank when at least one provider option is set.",
+        "fallback": "control:query"
+      },
+      {
+        "name": "provider",
+        "type": "string",
+        "shape_hint": "one of the listed provider ids",
+        "description": "The source to search: Yahoo Finance; Frankfurter; Eurostat; Bundesbank; BIS; CoinGecko; Alpha Vantage (needs GOSSAMER_ALPHA_VANTAGE_KEY).",
+        "fallback": "control:provider"
+      },
+      {
+        "name": "max_results",
+        "type": "int",
+        "shape_hint": "a whole number from 0 to 100",
+        "description": "Most records to return.",
+        "fallback": "control:max_results"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "records",
+        "type": "list",
+        "description": "The records the chosen source returned, as JSON objects."
+      },
+      {
+        "name": "failures",
+        "type": "list",
+        "description": "One entry per failed search with provider, name, kind, message and any missing key names; empty when the search worked."
+      }
+    ]
+  },
+  "controls": [
+    {
+      "kind": "text",
+      "name": "query",
+      "label": "Query",
+      "description": "What to search for: text, or the provider's own form such as a citation, dataset, symbol or patent number. May be blank when at least one provider option is set.",
+      "role": "BIDIRECTIONAL",
+      "datatype": "string",
+      "default": "",
+      "debounce_ms": 300
+    },
+    {
+      "kind": "choice",
+      "name": "provider",
+      "label": "Provider",
+      "description": "The source to search. Defaults to Yahoo Finance. Each choice's help names the key it needs.",
+      "role": "BIDIRECTIONAL",
+      "datatype": "string",
+      "default": "yahoo",
+      "options": [
+        {
+          "value": "yahoo",
+          "label": "Yahoo Finance",
+          "doc": "Quote and symbol lookup from Yahoo Finance. No key needed."
+        },
+        {
+          "value": "frankfurter",
+          "label": "Frankfurter",
+          "doc": "Foreign-exchange rates from Frankfurter (ECB and other central banks). No key needed."
+        },
+        {
+          "value": "eurostat",
+          "label": "Eurostat",
+          "doc": "EU macro statistics from the Eurostat dissemination API. No key needed."
+        },
+        {
+          "value": "bundesbank",
+          "label": "Bundesbank",
+          "doc": "German and Eurozone rates and macro series from the Bundesbank SDMX service. No key needed."
+        },
+        {
+          "value": "bis",
+          "label": "BIS",
+          "doc": "Central-bank statistics from the Bank for International Settlements SDMX API. No key needed."
+        },
+        {
+          "value": "coingecko",
+          "label": "CoinGecko",
+          "doc": "Cryptocurrency coin lookup from CoinGecko. No key needed."
+        },
+        {
+          "value": "alphavantage",
+          "label": "Alpha Vantage (key needed)",
+          "doc": "Company and market symbol search from Alpha Vantage. Requires key: GOSSAMER_ALPHA_VANTAGE_KEY."
+        }
+      ],
+      "debounce_ms": 0
+    },
+    {
+      "kind": "int",
+      "name": "max_results",
+      "label": "Number of records",
+      "description": "Most records to return.",
+      "role": "BIDIRECTIONAL",
+      "datatype": "int",
+      "default": 5,
+      "minimum": 0,
+      "maximum": 100,
+      "step": 1,
+      "debounce_ms": 0
+    },
+    {
+      "kind": "separator"
+    },
+    {
+      "kind": "text",
+      "name": "date",
+      "label": "Date",
+      "description": "Single historical date (YYYY-MM-DD)",
+      "role": "INTERNAL",
+      "datatype": "string",
+      "default": "",
+      "debounce_ms": 300,
+      "show_when": {
+        "control": "provider",
+        "values": [
+          "frankfurter"
+        ]
+      }
+    },
+    {
+      "kind": "text",
+      "name": "start",
+      "label": "Start",
+      "description": "Start date for a time series (YYYY-MM-DD)",
+      "role": "INTERNAL",
+      "datatype": "string",
+      "default": "",
+      "debounce_ms": 300,
+      "show_when": {
+        "control": "provider",
+        "values": [
+          "frankfurter"
+        ]
+      }
+    },
+    {
+      "kind": "text",
+      "name": "end",
+      "label": "End",
+      "description": "End date for a time series (YYYY-MM-DD)",
+      "role": "INTERNAL",
+      "datatype": "string",
+      "default": "",
+      "debounce_ms": 300,
+      "show_when": {
+        "control": "provider",
+        "values": [
+          "frankfurter"
+        ]
+      }
+    },
+    {
+      "kind": "text",
+      "name": "startPeriod",
+      "label": "Start Period",
+      "description": "First observation period to request",
+      "role": "INTERNAL",
+      "datatype": "string",
+      "default": "",
+      "debounce_ms": 300,
+      "show_when": {
+        "control": "provider",
+        "values": [
+          "bundesbank",
+          "bis"
+        ]
+      }
+    },
+    {
+      "kind": "text",
+      "name": "endPeriod",
+      "label": "End Period",
+      "description": "Last observation period to request",
+      "role": "INTERNAL",
+      "datatype": "string",
+      "default": "",
+      "debounce_ms": 300,
+      "show_when": {
+        "control": "provider",
+        "values": [
+          "bundesbank",
+          "bis"
+        ]
+      }
+    },
+    {
+      "kind": "display",
+      "name": "status",
+      "label": "Status",
+      "description": "How many records came back, or which source failed and why (including a missing key name).",
+      "role": "DISPLAY",
+      "datatype": "string",
+      "persisted": false,
+      "default": "—"
+    }
+  ],
+  "examples": [],
+  "state": {
+    "api": 1
+  }
+}

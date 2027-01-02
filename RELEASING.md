@@ -12,6 +12,7 @@ green CI, plus per-platform archives whose SHA-256 digests feed Weave's
 | Embroider | `embroider-v0.1.0`, ... | `opticswolf/embroider` | `embroider` |
 | Bobine | `bobine-v0.1.0`, ... | `opticswolf/bobine` | `bobine-plugin` |
 | Brocart | `brocart-v0.1.0`, ... | `opticswolf/brocart` | `brocart` |
+| Gossamer | `gossamer-v0.1.0`, ... | `opticswolf/gossamer` | `gossamer-plugin` |
 
 ## Current release pairing (2027-01-02)
 
@@ -22,11 +23,13 @@ green CI, plus per-platform archives whose SHA-256 digests feed Weave's
 | OKFgraph | 0.21.5 | crates.io |
 | embroider (engine) | 0.17.2 | crates.io |
 | bobine (engine) | 0.13.2 | crates.io |
+| gossamer-web (library) | 0.15.1 | crates.io |
 | weave-plugin | 1.3 | — |
 | Craie | 0.3.1 | `craie-v0.3.1` (supersedes `craie-v0.3.0` and older) |
 | Embroider | 0.2.2 | `embroider-v0.2.2` (supersedes `embroider-v0.2.1` and older) |
 | Bobine | 0.2.2 | `bobine-v0.2.2` (supersedes `bobine-v0.2.1` and older) |
 | Brocart | 0.1.3 | `brocart-v0.1.3` (supersedes `brocart-v0.1.2` and older) |
+| Gossamer | 0.1.0 | `gossamer-v0.1.0` |
 
 The four M8 plugin tags (`craie-v0.1.0`, `embroider-v0.2.0`, `bobine-v0.2.0`,
 `brocart-v0.1.0`) point at the same `main` commit. Brocart 0.1.2 is a
@@ -58,7 +61,7 @@ version and platform:
 | `linux-x86_64` | `ubuntu-latest` | `craie-v0.1.0-linux-x86_64.zip` |
 | `macos-aarch64` | `macos-latest` | `craie-v0.1.0-macos-aarch64.zip` |
 
-(Replace `craie` with `embroider`, `bobine` or `brocart` and keep the binary name from
+(Replace `craie` with `embroider`, `bobine`, `brocart` or `gossamer` and keep the binary name from
 the table above.) Every platform uses a zip archive because Weave's installer
 (`weave-plugin/src/provision.rs`) only unpacks zip: it rejects symlink entries
 and restores Unix mode bits on Unix. Archives therefore contain no symlinks,
@@ -141,7 +144,8 @@ Embroider's entry has no `requires`; bobine's and brocart's entries add
 `"requires": { "opticswolf/embroider": ">=0.2,<0.3" }`; brocart's entry also
 carries `"contracts": { "weave-node": "2.0", "okf-ops": "1" }` because its
 service child serves the OKFgraph op contract through its per-graph owners.
-Craie has no
+Gossamer's entry has no `requires` and carries
+`"contracts": { "weave-node": "2.0", "gossamer-rpc": "1" }`. Craie has no
 `requires` because embroider is optional for it (semantic ranking uses it
 only when installed, found through the host-published address or the
 standalone discovery file). Craie's `calls` can name the contracts it serves
@@ -153,8 +157,8 @@ contract must be served by a version in range.
 ## Automated release workflow
 
 `.github/workflows/release.yml` runs on pushes of `craie-v*`, `embroider-v*`,
-`bobine-v*` and `brocart-v*` tags, and can be dispatched manually with a `tag`
-input to rebuild an existing tag without moving it:
+`bobine-v*`, `brocart-v*` and `gossamer-v*` tags, and can be dispatched
+manually with a `tag` input to rebuild an existing tag without moving it:
 
 ```sh
 gh workflow run release.yml --ref main -f tag=embroider-v0.2.0
@@ -187,6 +191,8 @@ The workflow:
    Brocart starts `--listen 127.0.0.1:0 --idle-exit 0`, reads the startup JSON
    line, checks `GET /health` reports `engine: "brocart"` and the okfgraph
    version, and shuts the host down through `POST /admin/shutdown`.
+   Gossamer runs `--version` and checks that `contract` prints the
+   `gossamer-rpc` 1.0 contract with `gossamer.status`.
 4. In a final job with `permissions: contents: write`, computes the lowercase
    SHA-256 of every archive, writes `<archive>.sha256` files and a
    `SHA256SUMS`, prints the matching `packaging/plugins.json` entry into the
